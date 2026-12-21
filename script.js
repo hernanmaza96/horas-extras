@@ -1,0 +1,570 @@
+'use strict';
+/* ========== Fechas ========== */
+const DIA = 864e5;
+const num = iso => Date.parse(iso + 'T00:00:00Z') / DIA;
+const iso = n => new Date(n * DIA).toISOString().slice(0, 10);
+const hoyISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const INICIO = num('2026-12-01');
+const fechaCorta = f => new Date(f + 'T12:00').toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });
+
+/* ========== Cuadrillas (planilla diciembre 2026) ==========
+   ancla = primer franco de la serie nueva; turnos = hora de inicio, en orden de rotación */
+const CUADRILLAS = [
+  { id: 'u1', zona: 'urbano', ancla: '2026-12-21', turnos: [18, 12, 6, 0], gente: ['Telechea', 'Mario'] },
+  { id: 'u2', zona: 'urbano', ancla: '2026-12-22', turnos: [12, 6, 0, 18], gente: ['Blanco R.', 'Milan'] },
+  { id: 'u3', zona: 'urbano', ancla: '2026-12-23', turnos: [6, 0, 18, 12], gente: ['Porchlile', 'Alberto'] },
+  { id: 'u4', zona: 'urbano', ancla: '2026-12-24', turnos: [0, 18, 12, 6], gente: ['Caro J.', 'Najurieta'] },
+  { id: 'r1', zona: 'rural', ancla: '2026-12-25', turnos: [16, 8], gente: ['Gorosito', 'García F.'] },
+  { id: 'x', zona: '4x2', ancla: '2026-12-27', turnos: [18, 12, 6, 0], gente: ['Noya', 'Cagni P.'] },
+  { id: 'r2', zona: 'rural', ancla: '2026-12-26', turnos: [8, 16], gente: ['Blanco J.L.', 'Maza H.'] },
+  { id: 'v', zona: 'vacaciones', gente: ['Cardoso J.'] }
+];
+const cuadrilla = id => CUADRILLAS.find(c => c.id === id);
+
+/* Franco: 7 veces el mismo día y después se adelanta uno (ciclo de 48 días) */
+const esFranco = (c, n) => { const r = ((n - num(c.ancla)) % 48 + 48) % 48; return r <= 42 && r % 7 === 0; };
+
+const francosHasta = (c, n) => { const d = n - num(c.ancla), q = Math.floor(d / 48), r = d - 48 * q; return 7 * q + (r ? Math.min(Math.floor((r - 1) / 7) + 1, 7) : 0); };
+
+/* Turno de una cuadrilla: hora de inicio, 'F' franco, o null sin datos */
+function turnoCuadrilla(c, n) {
+  if (n < INICIO) return null;
+  if (c.id === 'v') { // única columna sin patrón conocido: solo diciembre 2026
+    const d = n - INICIO;
+    if (d > 30) return null;
+    if (d % 7 === 0) return 'F';
+    return Math.floor((d - 1) / 7) % 2 === 0 ? 18 : 6;
+  }
+  if (esFranco(c, n)) return 'F';
+  const pasados = francosHasta(c, n) - francosHasta(c, INICIO);
+  if (c.id === 'x' && (esFranco(c, n + 1) || esFranco(c, n + 2))) return [16, 8][pasados % 2];
+  return c.turnos[pasados % c.turnos.length];
+}
+
+/* ========== Datos: en este celular, o compartidos con Firebase ========== */
+const CLAVE = 'guardia-v2';
+const NUBE = !!(window.FIREBASE_CONFIG && window.firebase);
+const BASE = [];
+CUADRILLAS.forEach(c => c.gente.forEach((nombre, i) => BASE.push({
+  id: c.id + '-' + i, cuadrilla: c.id, rol: i ? 'ayudante' : 'oficial', nombre,
+  usuario: nombre.normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase()
+})));
+const todas = () => [...BASE, ...datos.movimientos.filter(m => m.alta).map(m => ({ id: m.persona, nombre: m.nombre, usuario: m.usuario, desde: m.desde }))];
+const persona = id => todas().find(u => u.id === id) || { id, nombre: '(borrado)', usuario: '' };
+/* Guardia y puesto de una persona en una fecha; null si no estaba o ya se fue */
+function est(u, f) {
+  let e = u.cuadrilla ? { g: u.cuadrilla, rol: u.rol } : null;
+  datos.movimientos.filter(m => m.persona === u.id && m.desde <= f).sort((a, b) => a.desde.localeCompare(b.desde) || a.id.localeCompare(b.id))
+    .forEach(m => { e = m.guardia === 'baja' ? null : { g: m.guardia, rol: m.rol }; });
+  return e;
+}
+const activos = (f = hoyISO()) => todas().filter(u => est(u, f));
+const delMes = mes => todas().filter(u => datos.registros.some(r => r.persona === u.id && r.fecha.startsWith(mes)) || Array.from({ length: 31 }, (_, i) => `${mes}-${String(i + 1).padStart(2, '0')}`).some(f => est(u, f)));
+const correo = usuario => usuario + '@guardia.local';
+const datos = { registros: [], vacaciones: [], cierres: [], movimientos: [], cambios: [], claves: {} };
+let db = null, auth = null, escuchas = [];
+if (NUBE) {
+  firebase.initializeApp(window.FIREBASE_CONFIG);
+  auth = firebase.auth(); db = firebase.firestore();
+  db.enablePersistence().catch(() => {});
+} else {
+  try { Object.assign(datos, JSON.parse(localStorage.getItem(CLAVE)) || {}); } catch (e) { /* sin almacenamiento */ }
+}
+const guardarLocal = () => { try { localStorage.setItem(CLAVE, JSON.stringify(datos)); } catch (e) { aviso('No se pudo guardar en este navegador'); } };
+const fallo = () => aviso('No se pudo guardar en la nube. Revisá los permisos.');
+function agregar(col, obj) {
+  const id = obj.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const doc = { ...obj, id };
+  if (NUBE) { db.collection(col).doc(id).set({ ...doc, autor: auth.currentUser.email }).catch(fallo); return; }
+  datos[col].push(doc); guardarLocal();
+}
+function quitar(col, id) {
+  if (NUBE) { db.collection(col).doc(id).delete().catch(fallo); return; }
+  datos[col] = datos[col].filter(x => x.id !== id); guardarLocal();
+}
+function escuchar() {
+  escuchas = ['registros', 'vacaciones', 'cierres', 'movimientos', 'cambios'].map(col => db.collection(col).onSnapshot(s => {
+    datos[col] = s.docs.map(d => d.data());
+    if (col === 'movimientos') identificar();
+    if (yo && !['cargar', 'equipo'].includes(vista)) render();
+    else if (yo && vista === 'cargar') actualizarCarga();
+  }, () => aviso('Sin permiso para leer los datos')));
+}
+const cerrado = (id, mes) => datos.cierres.some(c => c.id === id + '_' + mes);
+
+/* Turno real de una persona, contando vacaciones ('V') */
+function turnoSinCambios(u, f) {
+  const e = est(u, f);
+  if (!e) return null;
+  const enRango = v => f >= v.desde && f <= v.hasta;
+  if (datos.vacaciones.some(v => v.titular === u.id && enRango(v))) return 'V';
+  const reemplazo = datos.vacaciones.find(v => v.cubre === u.id && enRango(v));
+  const g = reemplazo ? (est(persona(reemplazo.titular), f) || e).g : e.g;
+  return turnoCuadrilla(cuadrilla(g), num(f));
+}
+const enLicencia = (u, f) => datos.registros.some(r => r.tipo === 'licencia' && r.persona === u.id && f >= r.fecha && f <= r.hasta);
+const turno = (u, f) => enLicencia(u, f) ? 'L' : turnoProgramado(u, f);
+function turnoProgramado(u, f) {
+  const c = datos.cambios.find(x => x.fecha === f && (x.a === u.id || x.b === u.id));
+  return turnoSinCambios(c ? persona(c.a === u.id ? c.b : c.a) : u, f);
+}
+const hh = h => String(h % 24).padStart(2, '0') + ':00';
+const textoTurno = t => t === 'F' ? 'Franco' : t === 'V' ? 'Vacaciones' : t === 'L' ? 'Licencia médica' : t === null ? 'Sin turno' : `${t} a ${t + 6}`;
+function cuadrillaEsRural(t) { return t === 8 || t === 16; }
+
+/* ========== Cálculo de horas ========== */
+const minutos = s => +s.slice(0, 2) * 60 + +s.slice(3);
+const redondear = m => Math.floor(m / 60) + (m % 60 >= 45 ? 1 : m % 60 >= 20 ? .5 : 0);
+
+function calcular(r) {
+  const res = { h50: 0, h100: 0, saldo: 0, usado: 0 };
+  if (r.tipo === 'retiro') { res.usado = r.horas; return res; }
+  if (r.tipo === 'licencia') return res;
+  const u = persona(r.persona), t = turno(u, r.fecha);
+  const franco = t === 'F';
+  const saleDeFranco = !franco && turno(u, iso(num(r.fecha) + 1)) === 'F';
+  const duracion = (minutos(r.salida) - minutos(r.entrada) + 1440) % 1440;
+  if (franco) { res.h100 = redondear(duracion); return res; }
+  let extra, despues;
+  if (r.tipo === 'cobertura') {
+    extra = redondear(duracion);
+    despues = typeof t === 'number' && minutos(r.entrada) === ((t + 6) % 24) * 60;
+  } else {
+    if (typeof t !== 'number') return res;
+    const dif = ((minutos(r.salida) - (t + 6) * 60) % 1440 + 2160) % 1440 - 720;
+    extra = redondear(Math.max(0, dif));
+    despues = true;
+  }
+  if (saleDeFranco && despues) { res.h100 = extra; res.saldo = extra; } else res.h50 = extra;
+  return res;
+}
+function totales(id, mes) {
+  const s = { h50: 0, h100: 0, saldo: 0, usado: 0 };
+  datos.registros.filter(r => r.persona === id && (!mes || r.fecha.startsWith(mes)))
+    .forEach(r => { const c = calcular(r); for (const k in s) s[k] += c[k]; });
+  return s;
+}
+const fmt = h => String(h).replace('.', ',') + ' h';
+
+/* Puestos sin nadie en un día */
+function sinCubrir(f) {
+  if (num(f) < INICIO) return [];
+  const hay = { urbano: new Set(), rural: new Set() };
+  activos(f).filter(u => est(u, f).rol === 'oficial').forEach(u => {
+    const t = turno(u, f);
+    if (typeof t === 'number') hay[cuadrillaEsRural(t) ? 'rural' : 'urbano'].add(t);
+  });
+  return [...[0, 6, 12, 18].filter(h => !hay.urbano.has(h)), ...[8, 16].filter(h => !hay.rural.has(h))].map(h => `${h} a ${h + 6}`);
+}
+
+/* A quién le corresponde una falta */
+function reemplazos(ausente, f) {
+  const t = turnoProgramado(ausente, f);
+  if (typeof t !== 'number') return null;
+  const rol = est(ausente, f).rol;
+  const pares = activos(f).filter(u => est(u, f).rol === rol && u.id !== ausente.id);
+  const rural = cuadrillaEsRural(t);
+  const conTurno = h => pares.filter(u => turno(u, f) === h);
+  const cruzado = rural ? conTurno(t === 8 ? 16 : 8) : conTurno((t + 12) % 24);
+  return {
+    t, rural, cruzado,
+    antes: rural ? [] : turno(ausente, f) === 0 ? pares.filter(u => turno(u, iso(num(f) - 1)) === 18) : conTurno(t - 6),
+    despues: rural ? [] : t === 18 ? pares.filter(u => turno(u, iso(num(f) + 1)) === 0) : conTurno(t + 6),
+    francos: pares.filter(u => turno(u, f) === 'F')
+  };
+}
+
+/* ========== Interfaz ========== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const HORARIOS = [0, 6, 12, 18, 8, 16];
+const rango = t => `${String(t).padStart(2, '0')} a ${String(t + 6).padStart(2, '0')}`;
+let yo = null, vista = 'inicio', mesVisto, temporizador, instalador = null;
+let turnoIngreso = Math.floor(new Date().getHours() / 6) * 6;
+function aviso(txt) {
+  const t = $('#toast'); t.textContent = txt; t.classList.add('ver');
+  clearTimeout(temporizador); temporizador = setTimeout(() => t.classList.remove('ver'), 3200);
+}
+const opciones = (lista, sel, f = hoyISO()) => lista.map(u => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(u.nombre)}${est(u, f) ? ` (${est(u, f).rol})` : ''}</option>`).join('');
+const MESES = 'Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ');
+const clase = t => t === 'F' ? 'F' : t === 'V' ? 'V' : t === 'L' ? 'L' : t === null ? '' : 't' + t;
+const corto = t => t === 'F' ? 'F' : t === 'V' ? 'Vac.' : t === 'L' ? 'Lic.' : t === null ? '—' : t + ' a ' + (t + 6);
+const nombreGuardia = g => ({ u1: 'Urbana (Telechea)', u2: 'Urbana (Blanco R.)', u3: 'Urbana (Porchlile)', u4: 'Urbana (Caro)', r1: 'Rural (Gorosito)', r2: 'Rural (Blanco J.L.)', x: '4x2', v: 'Cubre vacaciones' })[g];
+/* Feriados nacionales: fijos, Semana Santa, Carnaval y trasladables */
+const cacheFeriados = {};
+function feriados(a) {
+  if (cacheFeriados[a]) return cacheFeriados[a];
+  const g = a % 19, b = Math.floor(a / 100), c = a % 100, h = (19 * g + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - c % 4) % 7, m = Math.floor((g + 11 * h + 22 * l) / 451);
+  const pascua = Date.UTC(a, Math.floor((h + l - 7 * m + 114) / 31) - 1, (h + l - 7 * m + 114) % 31 + 1) / DIA;
+  const set = new Set(['01-01', '03-24', '04-02', '05-01', '05-25', '06-20', '07-09', '12-08', '12-25'].map(x => a + '-' + x));
+  [-48, -47, -2].forEach(d => set.add(iso(pascua + d)));
+  ['06-17', '08-17', '10-12', '11-20'].forEach(x => {
+    const n = num(a + '-' + x), dia = new Date(n * DIA).getUTCDay();
+    set.add(iso(n + (dia === 2 ? -1 : dia === 3 ? -2 : dia === 4 ? 4 : dia === 5 ? 3 : 0)));
+  });
+  return cacheFeriados[a] = set;
+}
+const esFeriado = f => feriados(+f.slice(0, 4)).has(f);
+const nombreMes = m => { const s = new Date(m + '-15T12:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }); return s[0].toUpperCase() + s.slice(1); };
+const mesActual = () => hoyISO().slice(0, 7) < '2026-12' ? '2026-12' : hoyISO().slice(0, 7);
+const selectorMes = () => {
+  const [a, m] = mesVisto.split('-').map(Number);
+  return `<div class="mes-nav no-print"><button class="btn linea chico" data-mes="-1" aria-label="Mes anterior">‹</button>
+    <select id="sel-mes" aria-label="Mes">${MESES.map((n, i) => `<option value="${String(i + 1).padStart(2, '0')}" ${i + 1 === m ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <select id="sel-anio" aria-label="Año">${Array.from({ length: 75 }, (_, i) => 2026 + i).map(y => `<option ${y === a ? 'selected' : ''}>${y}</option>`).join('')}</select>
+    <button class="btn linea chico" data-mes="1" aria-label="Mes siguiente">›</button></div>`;
+};
+
+/* ---------- Ingreso ---------- */
+function deGuardia() {
+  const f = hoyISO();
+  const lista = activos(f).filter(u => turno(u, f) === turnoIngreso);
+  return `<p>Hoy de ${rango(turnoIngreso)}</p><div class="quienes">${lista.map(u => `<button type="button" class="btn linea chico" data-usar="${u.usuario}">${esc(u.nombre)}</button>`).join('') || '<span>No hay nadie asignado.</span>'}</div>`;
+}
+function selectorIngreso() {
+  const boton = h => `<button type="button" data-ingreso="${h}" aria-pressed="${h === turnoIngreso}" class="${h === turnoIngreso ? 'on' : ''}">${rango(h)}</button>`;
+  return `<h2>Urbana</h2><div class="dia-barra">${[0, 6, 12, 18].map(boton).join('')}</div>
+    <h2>Rural</h2><div class="dia-barra rural">${[8, 16].map(boton).join('')}</div><div id="guardia">${deGuardia()}</div>`;
+}
+function login() {
+  $('#app').innerHTML = `<div class="login"><div class="login-caja">
+    <h1>Guardia<br>Reclamos</h1><p>Horas extras y francos de la cooperativa</p>
+    <form id="f-login">
+      <label>Usuario<input name="usuario" autocomplete="username" autocapitalize="none" required></label>
+      <label>Contraseña<input name="clave" type="password" autocomplete="current-password" required></label>
+      <button class="btn ancho">Ingresar</button>
+    </form><div id="horarios">${selectorIngreso()}</div>
+  </div></div>`;
+}
+
+/* ---------- Registros ---------- */
+function filaRegistro(r) {
+  const c = calcular(r);
+  const titulo = r.tipo === 'retiro' ? 'Franco compensatorio' : r.tipo === 'licencia' ? 'Licencia médica' : r.tipo === 'cobertura' ? `Cubrí ${r.cubre ? 'a ' + esc(persona(r.cubre).nombre) : 'una guardia'}` : 'Mi turno';
+  const horas = r.tipo === 'retiro' ? `−${fmt(c.usado)}` : r.tipo === 'licencia' ? `${num(r.hasta) - num(r.fecha) + 1} d` : [c.h50 ? `${fmt(c.h50)} 50%` : '', c.h100 ? `${fmt(c.h100)} 100%` : ''].filter(Boolean).join('<br>') || '0 h';
+  return `<div class="item"><div><strong>${titulo}</strong>
+    <div class="muted">${fechaCorta(r.fecha)}${r.hasta ? ' al ' + fechaCorta(r.hasta) : ''}${r.entrada ? `, de ${r.entrada} a ${r.salida}` : ''}${r.motivo ? '. ' + esc(r.motivo) : ''}</div>
+    ${cerrado(r.persona, r.fecha.slice(0, 7)) ? '' : `<div class="acciones"><button class="btn linea chico" data-borrar="${r.id}">Borrar</button></div>`}
+  </div><div class="horas">${horas}</div></div>`;
+}
+
+const selHora = (n, et) => `<div class="campo">${et}<div class="hora24"><select name="${n}H" aria-label="${et}, hora">${Array.from({ length: 24 }, (_, i) => `<option>${String(i).padStart(2, '0')}</option>`).join('')}</select><span>:</span><select name="${n}M" aria-label="${et}, minutos">${Array.from({ length: 60 }, (_, i) => `<option>${String(i).padStart(2, '0')}</option>`).join('')}</select></div></div>`;
+
+const vistas = {
+  inicio() {
+    const f = hoyISO(), t = turno(yo, f);
+    let franco = null;
+    for (let i = 1; i < 40 && !franco; i++) if (turno(yo, iso(num(f) + i)) === 'F') franco = iso(num(f) + i);
+    const m = totales(yo.id, f.slice(0, 7)), s = totales(yo.id);
+    const ahora = (new Date().getHours() * 60 + new Date().getMinutes()) / 14.4;
+    return `<section class="hoy"><div class="muted">Hoy, ${fechaCorta(f)}</div>
+      <div class="hora">${textoTurno(t)}</div>
+      <div class="reloj">${typeof t === 'number' ? `<i style="left:${t / .24}%;width:25%"></i>` : ''}<b style="left:${ahora}%"></b></div>
+      <div class="escala"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+      <p class="muted">Próximo franco: ${franco ? fechaCorta(franco) : 'sin datos'}</p></section>
+    <div class="medidor"><div><b>${fmt(m.h50)}</b><span>al 50% este mes</span></div><div><b>${fmt(m.h100)}</b><span>al 100% este mes</span></div><div><b>${fmt(s.saldo - s.usado)}</b><span>saldo franco</span></div></div>
+    <h3>Próximos días</h3><div class="lista">${[1, 2, 3, 4, 5, 6, 7].map(i => iso(num(f) + i)).map(d => `<div class="item"><span>${fechaCorta(d)}</span><strong>${textoTurno(turno(yo, d))}</strong></div>`).join('')}</div>
+    ${instalador ? '<p style="margin-top:16px"><button class="btn ancho" data-instalar>Instalar en el celular</button></p>' : ''}
+    <h3>Mi contraseña</h3><form id="f-clave"><label>Contraseña nueva<input name="clave" type="password" minlength="6" required autocomplete="new-password"></label><button class="btn linea">Cambiar contraseña</button></form>`;
+  },
+  cargar() {
+    return `<h2>Cargar horas</h2><form id="f-carga">
+      <label>Qué querés cargar<select name="modo"><option value="extra">Horas extras</option><option value="retiro">Franco compensatorio</option><option value="licencia">Licencia médica</option></select></label>
+      <label>Fecha (inicio del turno o de la licencia)<input type="date" name="fecha" value="${hoyISO() < '2026-12-01' ? '2026-12-01' : hoyISO()}" min="2026-12-01" required></label>
+      <label data-solo="licencia">Hasta (último día de licencia)<input type="date" name="hasta" min="2026-12-01"></label>
+      <div data-solo="extra">
+        <label>Guardia<select name="turno">${HORARIOS.map(h => `<option value="${h}">${h === 8 || h === 16 ? 'Rural' : 'Urbana'} ${rango(h)}</option>`).join('')}</select></label>
+        <div data-cubre><label>A quién cubriste<select name="cubre"></select></label>
+        <label>Cuánto cubriste<select name="parte"><option value="todo">El turno entero</option><option value="primeras">Las primeras 3 h</option><option value="ultimas">Las últimas 3 h</option></select></label></div>
+        <div class="fila">${selHora('en', 'Entrada')}${selHora('sa', 'Salida')}</div>
+        <div class="rapidos" data-propio><span>Me pasé</span>${[[30, '30 min'], [60, '1 h'], [90, '1 h 30']].map(([m, t]) => `<button type="button" class="btn linea chico" data-mas="${m}">+${t}</button>`).join('')}</div>
+      </div>
+      <label data-solo="retiro">Horas de tu saldo que usás (6 h es el día entero)<input type="number" name="horas" value="6" min="0.5" max="6" step="0.5" inputmode="decimal"></label>
+      <label>Motivo<input name="motivo" maxlength="120" placeholder="Ej.: reclamo en curso"></label>
+      <div class="previo" id="previo"></div>
+      <button class="btn ancho">Guardar registro</button></form>`;
+  },
+  mes() {
+    const [a, m] = mesVisto.split('-').map(Number), dias = new Date(a, m, 0).getDate(), hueco = (new Date(a, m - 1, 1).getDay() + 6) % 7;
+    const celdas = Array.from({ length: dias }, (_, i) => {
+      const f = `${mesVisto}-${String(i + 1).padStart(2, '0')}`, x = turno(yo, f), con = datos.registros.some(r => r.persona === yo.id && r.fecha === f);
+      return `<div class="${clase(x)}${f === hoyISO() ? ' es-hoy' : ''}"><b class="${esFeriado(f) ? 'feriado' : ''}">${i + 1}</b><span>${typeof x === 'number' ? x + '-' + (x + 6) : x === null ? '' : corto(x)}</span>${con ? '<i title="Con horas cargadas"></i>' : ''}</div>`;
+    });
+    const calendario = `<div class="calendario">${['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'].map(d => `<em>${d}</em>`).join('')}${'<span></span>'.repeat(hueco)}${celdas.join('')}</div><p class="muted">El punto marca días con horas cargadas; el número rojo, feriado.</p>`;
+    const t = totales(yo.id, mesVisto), c = cerrado(yo.id, mesVisto);
+    const l = datos.registros.filter(r => r.persona === yo.id && r.fecha.startsWith(mesVisto)).sort((a, b) => b.fecha.localeCompare(a.fecha));
+    return `<h2>Mi mes</h2>${selectorMes()}<div class="medidor"><div><b>${fmt(t.h50)}</b><span>al 50%</span></div><div><b>${fmt(t.h100)}</b><span>al 100%</span></div><div><b>${fmt(t.saldo)}</b><span>franco ganado</span></div></div>
+    <p style="margin-top:12px"><button class="btn linea ancho" data-whatsapp>Compartir por WhatsApp</button></p>
+    <h3>Calendario</h3>${calendario}
+    <h3>Registros</h3><div class="lista">${l.map(filaRegistro).join('') || '<div class="vacio">No hay registros este mes. Cargá el primero desde "Cargar".</div>'}</div>
+    <p style="margin-top:14px"><button class="btn ${c ? 'linea' : ''}" data-cierre>${c ? 'Reabrir mes' : 'Cerrar mes'}</button></p>
+    <p class="muted">${c ? 'Mes cerrado: no se puede modificar.' : 'Al cerrarlo ya no se pueden agregar ni borrar registros.'}</p>`;
+  },
+  planilla() {
+    const [a, m] = mesVisto.split('-').map(Number), dias = new Date(a, m, 0).getDate();
+    const fechas = Array.from({ length: dias }, (_, i) => `${mesVisto}-${String(i + 1).padStart(2, '0')}`);
+    const miembros = (g, f) => activos(f).filter(u => est(u, f).g === g).sort((x, y) => est(y, f).rol.localeCompare(est(x, f).rol));
+    const mia = (est(yo, hoyISO()) || {}).g;
+    const cabeza = CUADRILLAS.map(c => {
+      const gente = [...new Map(fechas.flatMap(f => miembros(c.id, f)).map(u => [u.id, u])).values()];
+      return `<th class="${c.id === mia ? 'mia' : ''}"><small>${c.zona}</small>${gente.map(u => {
+        const desde = fechas.findIndex(f => miembros(c.id, f).includes(u)), hasta = fechas.length - [...fechas].reverse().findIndex(f => miembros(c.id, f).some(x => x.id === u.id));
+        const primero = fechas.findIndex(f => miembros(c.id, f).some(x => x.id === u.id));
+        return esc(u.nombre) + (primero > 0 ? ` (desde ${primero + 1})` : hasta < dias ? ` (hasta ${hasta})` : '');
+      }).join('<br>') || 'Sin personal'}</th>`;
+    }).join('');
+    const filas = fechas.map((f, i) => `<tr class="${f === hoyISO() ? 'hoy-fila' : ''}"><th class="${esFeriado(f) ? 'feriado' : ''}">${'DLMMJVS'[new Date(f + 'T12:00').getDay()]} ${i + 1}</th>${CUADRILLAS.map(c => {
+      const turnos = miembros(c.id, f).map(u => turno(u, f)), unicos = [...new Set(turnos)];
+      return `<td class="${clase(unicos.length ? unicos[0] : null)}${c.id === mia ? ' mia' : ''}">${unicos.length ? unicos.map(corto).join(' / ') : '—'}</td>`;
+    }).join('')}<td class="falta">${sinCubrir(f).join(', ')}</td></tr>`).join('');
+    return `<h2>Planilla</h2>${selectorMes()}<div class="tabla"><table><thead><tr><th>Día</th>${cabeza}<th>Sin cubrir</th></tr></thead><tbody>${filas}</tbody></table></div>
+    <p class="no-print" style="margin-top:12px"><button class="btn linea" data-imprimir>Imprimir o guardar PDF</button></p>`;
+  },
+  equipo() {
+    const gente = activos(), filas = delMes(mesVisto).map(u => { const t = totales(u.id, mesVisto), s = totales(u.id); return `<tr><th>${esc(u.nombre)}</th><td>${fmt(t.h50)}</td><td>${fmt(t.h100)}</td><td>${fmt(t.saldo)}</td><td>${fmt(t.usado)}</td><td>${fmt(s.saldo - s.usado)}</td></tr>`; }).join('');
+    return `<div class="no-print"><h2>¿A quién le toca?</h2><form id="f-falta"><label>Fecha<input type="date" name="fecha" value="${hoyISO()}" min="2026-12-01"></label><label>Quién falta<select name="quien">${opciones(gente, yo.id)}</select></label></form><div id="res-falta"></div>
+    <h3>Cambio de guardia</h3><form id="f-cambio"><label>Fecha<input type="date" name="fecha" value="${hoyISO()}" min="2026-12-01" required></label><div class="fila"><label>Quién<select name="a">${opciones(gente, yo.id)}</select></label><label>Cambia con<select name="b">${opciones(gente.filter(u => u.id !== yo.id).sort((x, y) => (est(y, hoyISO()).rol === (est(yo, hoyISO()) || {}).rol) - (est(x, hoyISO()).rol === (est(yo, hoyISO()) || {}).rol)))}</select></label></div><button class="btn">Guardar cambio</button></form>
+    <p class="muted">Ese día intercambian turno. Si devuelven la guardia otro día, cargá otro cambio.</p>
+    <div class="lista" style="margin-top:12px">${datos.cambios.filter(c => c.fecha >= hoyISO()).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(c => `<div class="item"><span>${esc(persona(c.a).nombre)} y ${esc(persona(c.b).nombre)}<br><span class="muted">${fechaCorta(c.fecha)}</span></span><button class="btn linea chico" data-cambio="${c.id}">Borrar</button></div>`).join('') || '<div class="vacio">No hay cambios próximos.</div>'}</div>
+    <h3>Vacaciones</h3><form id="f-vac"><label>Quién sale de vacaciones<select name="titular">${opciones(gente, yo.id)}</select></label><label>Quién lo cubre<select name="cubre">${opciones(gente, 'v-0')}</select></label><div class="fila"><label>Desde<input type="date" name="desde" required></label><label>Hasta<input type="date" name="hasta" required></label></div><button class="btn">Guardar vacaciones</button></form>
+    <p class="muted">Quien cubre toma los turnos y francos del que está de vacaciones.</p>
+    <div class="lista" style="margin-top:12px">${datos.vacaciones.map(v => `<div class="item"><span>${esc(persona(v.titular).nombre)}, cubre ${esc(persona(v.cubre).nombre)}<br><span class="muted">${fechaCorta(v.desde)} al ${fechaCorta(v.hasta)}</span></span><button class="btn linea chico" data-vac="${v.id}">Borrar</button></div>`).join('') || '<div class="vacio">No hay vacaciones cargadas.</div>'}</div>
+    <h3>Personal</h3><form id="f-mov"><label>Qué pasó<select name="tipo"><option value="baja">Se jubiló o se fue</option><option value="cambio">Ascenso o cambio de guardia</option><option value="alta">Ingresó alguien nuevo</option></select></label>
+    <label data-mov="baja cambio">Persona<select name="persona">${opciones(todas())}</select></label>
+    <label data-mov="alta">Nombre<input name="nombre" maxlength="30"></label>
+    <div class="fila" data-mov="alta cambio"><label>Puesto<select name="rol"><option>oficial</option><option>ayudante</option></select></label><label>Guardia<select name="guardia">${CUADRILLAS.map(c => `<option value="${c.id}">${nombreGuardia(c.id)}</option>`).join('')}</select></label></div>
+    <label>Desde (primer día con el cambio)<input type="date" name="desde" min="2026-12-01" required></label><button class="btn">Guardar en la planilla</button></form>
+    <p class="muted">Los meses anteriores no cambian. Los turnos y francos quedan en la guardia, no en la persona.</p>
+    <div class="lista" style="margin-top:12px">${[...datos.movimientos].sort((a, b) => b.desde.localeCompare(a.desde)).map(m => `<div class="item"><span>${esc(persona(m.persona).nombre)}: ${m.alta ? 'ingresa como ' + m.rol + ' en ' + nombreGuardia(m.guardia) : m.guardia === 'baja' ? 'baja' : m.rol + ' en ' + nombreGuardia(m.guardia)}<br><span class="muted">Desde ${fechaCorta(m.desde)} ${m.desde.slice(0, 4)}</span></span><button class="btn linea chico" data-mov-borrar="${m.id}">Borrar</button></div>`).join('') || '<div class="vacio">No hay cambios de personal.</div>'}</div></div>
+    <h3>Resumen del equipo</h3>${selectorMes()}<div class="tabla"><table><thead><tr><th>Empleado</th><th>50%</th><th>100%</th><th>Franco ganado</th><th>Franco usado</th><th>Saldo total</th></tr></thead><tbody>${filas}</tbody></table></div>
+    <div class="acciones no-print" style="margin-top:12px"><button class="btn" data-excel="resumen">Excel: resumen</button><button class="btn" data-excel="detalle">Excel: día por día</button><button class="btn linea" data-imprimir>Imprimir o guardar PDF</button></div>`;
+  }
+};
+
+function render() {
+  if (!yo) return login();
+  const menu = [['inicio', 'Inicio'], ['cargar', 'Cargar'], ['mes', 'Mi mes'], ['planilla', 'Planilla'], ['equipo', 'Equipo']];
+  const e = est(yo, hoyISO());
+  $('#app').innerHTML = `<header><div><strong>${esc(yo.nombre)}</strong><small>${e ? `${e.rol}, guardia ${cuadrilla(e.g).zona}` : 'sin guardia hoy'}${NUBE ? '' : ' · sin conexión compartida'}</small></div><button class="btn linea chico" data-salir>Salir</button></header>
+    <main>${vistas[vista]()}</main><nav>${menu.map(([id, n]) => `<button data-vista="${id}" class="${id === vista ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
+  if (vista === 'cargar') completar('fecha');
+  if (vista === 'equipo') { actualizarFalta(); actualizarMov(); }
+}
+
+/* ---------- Carga con horario automático ---------- */
+const campo = n => $('#f-carga').elements[n];
+const ponerHora = (n, m) => { m = (m + 1440) % 1440; campo(n + 'H').value = String(Math.floor(m / 60)).padStart(2, '0'); campo(n + 'M').value = String(m % 60).padStart(2, '0'); };
+function completar(cambio) {
+  const f = campo('fecha').value; if (!f) return;
+  const propio = turno(yo, f);
+  if (cambio === 'fecha' && typeof propio === 'number') campo('turno').value = propio;
+  const t = +campo('turno').value;
+  if (cambio === 'fecha' || cambio === 'turno') {
+    const rol = (est(yo, f) || {}).rol, mismos = activos(f).filter(u => est(u, f).rol === rol && u.id !== yo.id);
+    const enTurno = mismos.filter(u => turnoProgramado(u, f) === t);
+    campo('cubre').innerHTML = opciones([...enTurno, ...mismos.filter(u => !enTurno.includes(u))], null, f);
+  }
+  const esPropio = t === propio, parte = esPropio ? 'todo' : campo('parte').value;
+  ponerHora('en', (t + (parte === 'ultimas' ? 3 : 0)) * 60);
+  ponerHora('sa', (t + (parte === 'primeras' ? 3 : 6)) * 60);
+  actualizarCarga();
+}
+function leerCarga() {
+  const d = Object.fromEntries(new FormData($('#f-carga')));
+  const r = { persona: yo.id, fecha: d.fecha, motivo: d.motivo.trim() };
+  if (d.modo === 'licencia') return { ...r, tipo: 'licencia', hasta: d.hasta || d.fecha };
+  if (d.modo === 'retiro') return { ...r, tipo: 'retiro', horas: +d.horas };
+  Object.assign(r, { turno: +d.turno, entrada: `${d.enH}:${d.enM}`, salida: `${d.saH}:${d.saM}` });
+  if (turno(yo, d.fecha) === r.turno) r.tipo = 'turno'; else Object.assign(r, { tipo: 'cobertura', cubre: d.cubre });
+  return r;
+}
+function actualizarCarga() {
+  if (!campo('fecha').value) return;
+  const r = leerCarga(), t = turno(yo, r.fecha);
+  document.querySelectorAll('[data-solo]').forEach(e => e.hidden = e.dataset.solo !== campo('modo').value);
+  $('[data-cubre]').hidden = r.tipo !== 'cobertura';
+  $('[data-propio]').hidden = r.tipo !== 'turno';
+  let txt = `Tu turno ese día: <strong>${textoTurno(t)}</strong>.`;
+  if (r.tipo === 'retiro') { const s = totales(yo.id); txt += `<br>Saldo disponible: <strong>${fmt(s.saldo - s.usado)}</strong>.`; }
+  else if (r.tipo === 'licencia') txt = `Licencia médica del <strong>${fechaCorta(r.fecha)}</strong> al <strong>${fechaCorta(r.hasta)}</strong>.`;
+  else {
+    const c = calcular(r);
+    txt += c.h50 || c.h100 ? `<br>Se cargan <strong>${[c.h50 && fmt(c.h50) + ' al 50%', c.h100 && fmt(c.h100) + ' al 100%'].filter(Boolean).join(' y ')}</strong>${c.saldo ? `, y sumás ${fmt(c.saldo)} de franco` : ''}.` : '<br>Cambiá la salida para cargar lo que te pasaste.';
+  }
+  $('#previo').innerHTML = txt;
+}
+function actualizarFalta() {
+  const d = Object.fromEntries(new FormData($('#f-falta')));
+  if (!d.fecha) return;
+  const r = reemplazos(persona(d.quien), d.fecha);
+  if (!r) return $('#res-falta').innerHTML = '<div class="previo">Esa persona no tiene turno ese día.</div>';
+  const n = l => l.map(u => esc(u.nombre)).join(', ') || 'nadie disponible';
+  const paso = (t, q) => `<div class="item"><div><strong>${t}</strong><div class="muted">${q}</div></div></div>`;
+  $('#res-falta').innerHTML = `<div class="previo">Turno a cubrir: <strong>${textoTurno(r.t)}</strong></div><div class="lista">
+    ${paso('1. El cruzado', n(r.cruzado))}
+    ${r.rural ? paso('2. Repartir 3 h y 3 h', 'Con quienes estén de turno. Lo acuerdan entre ustedes.') : paso('2. Repartir 3 h y 3 h', `Se queda hasta las ${hh(r.t + 3)}: ${n(r.antes)}<br>Entra a las ${hh(r.t + 3)}: ${n(r.despues)}`)}
+    ${paso('3. Última opción, quien está de franco', n(r.francos))}</div>`;
+}
+function actualizarMov() {
+  const tipo = $('#f-mov').elements.tipo.value;
+  document.querySelectorAll('[data-mov]').forEach(x => x.hidden = !x.dataset.mov.includes(tipo));
+}
+function whatsapp() {
+  const t = totales(yo.id, mesVisto), s = totales(yo.id);
+  const lineas = datos.registros.filter(r => r.persona === yo.id && r.fecha.startsWith(mesVisto)).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(r => {
+    const c = calcular(r);
+    const motivo = r.motivo ? `\nMotivo: ${r.motivo}` : '';
+    const dia = x => `${x.slice(8)}/${x.slice(5, 7)}`;
+    return dia(r.fecha) + (r.tipo === 'licencia' && r.hasta !== r.fecha ? ' al ' + dia(r.hasta) : '') + ': ' + (r.tipo === 'licencia' ? 'licencia médica' : r.tipo === 'retiro' ? `franco compensatorio, ${fmt(c.usado)}` : [c.h50 && fmt(c.h50) + ' al 50%', c.h100 && fmt(c.h100) + ' al 100%'].filter(Boolean).join(' y ')) + motivo;
+  });
+  const texto = [`Horas extras de ${yo.nombre}, ${nombreMes(mesVisto)}`, ...lineas, `Total: ${fmt(t.h50)} al 50% y ${fmt(t.h100)} al 100%`, `Saldo franco: ${fmt(s.saldo - s.usado)}`].join('\n');
+  window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
+}
+function excel(tipo) {
+  const dec = v => String(v).replace('.', ',');
+  let filas;
+  if (tipo === 'resumen') {
+    filas = [['Empleado', 'Puesto', 'Horas 50%', 'Horas 100%', 'Franco ganado', 'Franco usado']];
+    delMes(mesVisto).forEach(u => { const t = totales(u.id, mesVisto); filas.push([u.nombre, (est(u, mesVisto + '-01') || est(u, mesVisto + '-28') || {}).rol || '', dec(t.h50), dec(t.h100), dec(t.saldo), dec(t.usado)]); });
+  } else {
+    filas = [['Fecha', 'Empleado', 'Tipo', 'Cubrió a', 'Entrada', 'Salida', 'Horas 50%', 'Horas 100%', 'Franco ganado', 'Franco usado', 'Motivo']];
+    datos.registros.filter(r => r.fecha.startsWith(mesVisto)).sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach(r => {
+      const c = calcular(r);
+      const tipos = { turno: 'Turno propio', cobertura: 'Cobertura', retiro: 'Franco compensatorio', licencia: 'Licencia médica' + (r.hasta ? ' hasta ' + r.hasta.split('-').reverse().join('/') : '') };
+      filas.push([r.fecha.split('-').reverse().join('/'), persona(r.persona).nombre, tipos[r.tipo], r.cubre ? persona(r.cubre).nombre : '', r.entrada || '', r.salida || '', dec(c.h50), dec(c.h100), dec(c.saldo), dec(c.usado), r.motivo || '']);
+    });
+  }
+  const csv = '\ufeff' + filas.map(f => f.map(x => `"${String(x).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `${tipo}-${mesVisto}.csv`; a.click();
+}
+
+/* ---------- Sesión ---------- */
+const SESION = 'guardia-sesion';
+function recordar(id) { try { id ? localStorage.setItem(SESION, id) : localStorage.removeItem(SESION); } catch (e) { /* sin almacenamiento */ } }
+function entrar(u) { yo = u; vista = 'inicio'; mesVisto = mesActual(); if (!NUBE) recordar(u.id); render(); }
+function identificar() {
+  const user = auth.currentUser;
+  if (yo || !user) return;
+  const u = todas().find(p => correo(p.usuario) === user.email);
+  if (u) entrar(u);
+}
+if (NUBE) auth.onAuthStateChanged(user => {
+  escuchas.forEach(f => f()); escuchas = []; yo = null;
+  render();
+  if (user) escuchar();
+});
+
+/* ========== Eventos ========== */
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const f = e.target, d = Object.fromEntries(new FormData(f));
+  if (f.id === 'f-login') {
+    const usuario = d.usuario.trim().toLowerCase();
+    if (NUBE) return auth.signInWithEmailAndPassword(correo(usuario), d.clave).catch(() => aviso('No se pudo ingresar. Revisá usuario, contraseña y conexión.'));
+    const u = todas().find(p => p.usuario === usuario);
+    if (!u || d.clave !== (datos.claves[u.id] || '1234')) return aviso('Usuario o contraseña incorrectos');
+    if (datos.movimientos.some(m => m.persona === u.id && m.guardia === 'baja' && m.desde <= hoyISO()) && !est(u, hoyISO())) return aviso('Ese usuario está dado de baja');
+    return entrar(u);
+  }
+  if (f.id === 'f-clave') {
+    if (NUBE) return auth.currentUser.updatePassword(d.clave).then(() => aviso('Contraseña cambiada')).catch(() => aviso('Salí, volvé a ingresar e intentá de nuevo'));
+    datos.claves[yo.id] = d.clave; guardarLocal(); f.reset(); return aviso('Contraseña cambiada');
+  }
+  if (f.id === 'f-carga') {
+    const r = leerCarga(), mes = r.fecha.slice(0, 7);
+    if (cerrado(yo.id, mes)) return aviso('Ese mes está cerrado');
+    if (r.tipo === 'licencia') {
+      if (r.hasta < r.fecha) return aviso('La fecha "Hasta" es anterior a la de inicio');
+      if (cerrado(yo.id, r.hasta.slice(0, 7))) return aviso('Ese mes está cerrado');
+      const mios = datos.registros.filter(x => x.persona === yo.id);
+      if (mios.some(x => x.tipo === 'licencia' && x.fecha <= r.hasta && x.hasta >= r.fecha)) return aviso('Ya tenés licencia cargada en esos días');
+      if (mios.some(x => (x.tipo === 'turno' || x.tipo === 'cobertura') && x.fecha >= r.fecha && x.fecha <= r.hasta)) return aviso('Tenés horas extras cargadas en esos días');
+    } else if (r.tipo === 'retiro') {
+      const s = totales(yo.id);
+      if (!r.horas) return aviso('Indicá cuántas horas usaste');
+      if (r.horas > s.saldo - s.usado) return aviso('No te alcanza el saldo franco');
+    } else {
+      if (enLicencia(yo, r.fecha)) return aviso('Ese día estás con licencia médica');
+      const c = calcular(r);
+      if (!c.h50 && !c.h100) return aviso('Con ese horario no hay horas extras');
+      if (datos.registros.some(x => x.persona === yo.id && x.fecha === r.fecha && x.tipo === r.tipo && x.entrada === r.entrada)) return aviso('Ese registro ya está cargado');
+    }
+    agregar('registros', r); vista = 'mes'; mesVisto = mes; aviso('Registro guardado');
+  } else if (f.id === 'f-vac') {
+    if (d.titular === d.cubre) return aviso('Elegí otra persona para cubrir');
+    if (d.hasta < d.desde) return aviso('La fecha "Hasta" es anterior a "Desde"');
+    if ((est(persona(d.titular), d.desde) || {}).rol !== (est(persona(d.cubre), d.desde) || {}).rol) return aviso('Oficial cubre oficial y ayudante cubre ayudante');
+    agregar('vacaciones', d); aviso('Vacaciones guardadas');
+  } else if (f.id === 'f-cambio') {
+    const a = persona(d.a), b = persona(d.b);
+    if (d.a === d.b) return aviso('Elegí dos personas distintas');
+    if (!est(a, d.fecha) || !est(b, d.fecha) || est(a, d.fecha).rol !== est(b, d.fecha).rol) return aviso('Solo se puede cambiar entre dos del mismo puesto');
+    if (datos.cambios.some(c => c.fecha === d.fecha && [c.a, c.b].some(x => x === d.a || x === d.b))) return aviso('Uno de los dos ya tiene un cambio ese día');
+    agregar('cambios', d); aviso('Cambio guardado');
+  } else if (f.id === 'f-mov') {
+    if (d.tipo === 'alta') {
+      const nombre = d.nombre.trim(), usuario = nombre.normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase();
+      if (!usuario) return aviso('Escribí el nombre');
+      if (todas().some(u => u.usuario === usuario)) return aviso('Ya hay alguien con ese usuario. Agregá la inicial.');
+      agregar('movimientos', { persona: 'n-' + usuario, alta: true, nombre, usuario, desde: d.desde, guardia: d.guardia, rol: d.rol });
+      if (NUBE) agregar('miembros', { id: correo(usuario) });
+      aviso(NUBE ? `Creá ${correo(usuario)} en Firebase para que pueda entrar` : `Usuario: ${usuario}, clave 1234`);
+    } else {
+      const actual = est(persona(d.persona), d.desde);
+      if (!actual) return aviso('Esa persona no está en la planilla en esa fecha');
+      agregar('movimientos', { persona: d.persona, desde: d.desde, guardia: d.tipo === 'baja' ? 'baja' : d.guardia, rol: d.tipo === 'baja' ? actual.rol : d.rol });
+      const repetidos = d.tipo === 'cambio' && activos(d.desde).filter(u => u.id !== d.persona && est(u, d.desde).g === d.guardia && est(u, d.desde).rol === d.rol);
+      aviso(repetidos && repetidos.length ? `Guardado. Ojo: esa guardia ya tiene ${d.rol} (${repetidos[0].nombre})` : 'Planilla actualizada');
+    }
+  } else return;
+  render();
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.ingreso) { turnoIngreso = +d.ingreso; $('#horarios').innerHTML = selectorIngreso(); return; }
+  if (d.usar) { const f = $('#f-login').elements; f.usuario.value = d.usar; f.clave.focus(); return; }
+  if (d.mas) { ponerHora('sa', (+campo('turno').value + 6) * 60 + +d.mas); return actualizarCarga(); }
+  if ('whatsapp' in d) return whatsapp();
+  if (d.cambio) { if (!confirm('¿Borrar este cambio?')) return; quitar('cambios', d.cambio); return render(); }
+  if (d.movBorrar) { if (!confirm('¿Borrar este movimiento de personal?')) return; quitar('movimientos', d.movBorrar); return render(); }
+  if ('instalar' in d) { instalador.prompt(); instalador = null; }
+  else if ('salir' in d) { if (NUBE) return auth.signOut(); recordar(null); yo = null; }
+  else if (d.vista) { vista = d.vista; window.scrollTo(0, 0); }
+  else if (d.mes) { const [a, m] = mesVisto.split('-').map(Number); const n = new Date(Date.UTC(a, m - 1 + +d.mes, 1)).toISOString().slice(0, 7); if (n >= '2026-12') mesVisto = n; }
+  else if ('cierre' in d) {
+    const id = yo.id + '_' + mesVisto;
+    if (cerrado(yo.id, mesVisto)) { if (!confirm('¿Reabrir este mes?')) return; quitar('cierres', id); }
+    else { if (!confirm('¿Cerrar ' + nombreMes(mesVisto) + '?')) return; agregar('cierres', { id }); }
+  }
+  else if (d.borrar) { if (!confirm('¿Borrar este registro?')) return; quitar('registros', d.borrar); }
+  else if (d.vac) { if (!confirm('¿Borrar estas vacaciones?')) return; quitar('vacaciones', d.vac); }
+  else if ('imprimir' in d) return window.print();
+  else if (d.excel) return excel(d.excel);
+  else return;
+  render();
+});
+document.addEventListener('change', e => {
+  if (e.target.name === 'modo') actualizarCarga();
+  else if (e.target.closest('#f-carga')) ['fecha', 'turno', 'parte'].includes(e.target.name) ? completar(e.target.name) : actualizarCarga();
+  if (e.target.closest('#f-falta')) actualizarFalta();
+  if (e.target.closest('#f-mov')) actualizarMov();
+  if (e.target.id === 'sel-mes' || e.target.id === 'sel-anio') {
+    const n = $('#sel-anio').value + '-' + $('#sel-mes').value;
+    mesVisto = n < '2026-12' ? '2026-12' : n; render();
+  }
+});
+/* Claro u oscuro según el teléfono */
+const temaTelefono = matchMedia('(prefers-color-scheme: dark)');
+const ponerTema = () => { document.documentElement.dataset.tema = temaTelefono.matches ? 'oscuro' : 'claro'; };
+ponerTema();
+if (temaTelefono.addEventListener) temaTelefono.addEventListener('change', ponerTema);
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalador = e; if (yo && vista === 'inicio') render(); });
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+/* Sesión guardada en este celular (con Firebase la guarda el propio servicio) */
+let anterior = null;
+if (!NUBE) try { anterior = todas().find(u => u.id === localStorage.getItem(SESION)); } catch (e) { /* sin almacenamiento */ }
+if (anterior && est(anterior, hoyISO())) entrar(anterior); else render();

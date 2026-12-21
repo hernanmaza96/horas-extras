@@ -1,0 +1,128 @@
+:root{
+  --noche:#0f2436; --noche2:#19374f; --fondo:#edf1f4; --papel:#fff;
+  --tinta:#132433; --suave:#5b6b79; --linea:#d5dde4;
+  --volt:#ffb400; --ok:#1d7a55; --mal:#b83a32; --franco:#2b6f9e;
+  --titulo:"Barlow Semi Condensed","Roboto Condensed","Arial Narrow",sans-serif;
+  --texto:"Barlow",system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:16px/1.45 var(--texto);background:var(--fondo);color:var(--tinta);-webkit-text-size-adjust:100%}
+h1,h2,h3{font-family:var(--titulo);line-height:1.1}
+h2{font-size:1.65rem;margin:4px 0 14px}
+h3{font-size:1.15rem;margin:26px 0 10px}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--volt);outline-offset:2px}
+.muted{color:var(--suave);font-size:.9rem}
+
+/* ingreso */
+.login{min-height:100vh;background:var(--noche);color:#fff;display:flex;flex-direction:column;justify-content:center;padding:28px 22px}
+.login-caja{width:100%;max-width:380px;margin:0 auto}
+.login h1{font-size:3.2rem;letter-spacing:-.01em}
+.login p{color:#b9cad9;margin:8px 0 26px}
+.login label{color:#cfdce8}
+.login input{background:var(--noche2);border-color:#335470;color:#fff}
+.login h2{font-size:1rem;margin:20px 0 6px;color:#cfdce8}
+.dia-barra{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.dia-barra.rural{grid-template-columns:repeat(2,1fr)}
+.dia-barra button{background:none;border:0;border-top:5px solid #3a5a75;padding:8px 0;min-height:44px;font-size:.85rem;color:#9fb4c7;cursor:pointer;text-align:left}
+.dia-barra button.on{border-color:var(--volt);color:#fff;font-weight:600}
+.login #guardia p{margin:12px 0 8px}
+.quienes{display:flex;flex-wrap:wrap;gap:8px}
+.quienes .btn{border-color:#406280;color:#fff}
+
+/* formularios */
+label{display:block;font-weight:500;font-size:.92rem;margin-bottom:12px}
+input,select{display:block;width:100%;margin-top:5px;padding:12px;background:var(--papel);border:1px solid var(--linea);border-radius:8px;min-height:48px}
+.fila{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{background:var(--volt);color:#1d1600;border:0;border-radius:8px;padding:13px 18px;font-weight:600;cursor:pointer;min-height:48px}
+.btn.ancho{width:100%}
+.btn.linea{background:transparent;border:1px solid var(--linea);color:inherit}
+.btn.chico{padding:6px 12px;min-height:38px;font-size:.88rem}
+
+/* cabecera y navegación */
+header{background:var(--noche);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:4px solid var(--volt)}
+header strong{font:700 1.3rem var(--titulo);display:block}
+header small{color:#b9cad9}
+header .btn{border-color:#406280;color:#fff}
+main{max-width:980px;margin:0 auto;padding:18px 16px 100px}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--papel);border-top:1px solid var(--linea);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{flex:1;max-width:160px;background:none;border:0;border-top:3px solid transparent;padding:14px 0;font-size:.84rem;color:var(--suave);cursor:pointer}
+nav button.on{border-color:var(--volt);color:var(--tinta);font-weight:600}
+
+/* turno de hoy */
+.hoy{background:var(--noche);color:#fff;border-radius:14px;padding:20px}
+.hoy .hora{font:700 3.4rem/1 var(--titulo);margin:6px 0}
+.hoy .muted{color:#b9cad9}
+.reloj{position:relative;height:14px;background:#2a4a65;border-radius:3px;margin:18px 0 6px}
+.reloj i{position:absolute;top:0;bottom:0;background:var(--volt)}
+.reloj b{position:absolute;top:-5px;bottom:-5px;width:2px;background:#fff}
+.escala{display:flex;justify-content:space-between;font-size:.75rem;color:#9fb4c7}
+
+/* totales: una sola tira, como un medidor */
+.medidor{display:grid;grid-template-columns:repeat(3,1fr);background:var(--papel);border:1px solid var(--linea);border-radius:12px;margin-top:14px}
+.medidor div{padding:14px 12px}
+.medidor div+div{border-left:1px solid var(--linea)}
+.medidor b{display:block;font:700 2rem/1.1 var(--titulo)}
+.medidor span{font-size:.82rem;color:var(--suave)}
+
+/* listas */
+.lista{background:var(--papel);border:1px solid var(--linea);border-radius:12px;overflow:hidden}
+.item{padding:13px 14px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.item+.item{border-top:1px solid var(--linea)}
+.item .horas{font:700 1.3rem var(--titulo);white-space:nowrap;text-align:right}
+.estado{font-size:.82rem;font-weight:600}
+.estado.pendiente{color:#8a6100}.estado.aprobada{color:var(--ok)}.estado.rechazada{color:var(--mal)}
+.acciones{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.vacio{padding:22px;text-align:center;color:var(--suave)}
+.previo{background:#fff6da;border-left:4px solid var(--volt);padding:12px 14px;border-radius:6px;margin-bottom:14px}
+
+/* planilla */
+.mes-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.mes-nav strong{font:700 1.3rem var(--titulo)}
+.tabla{overflow:auto;max-height:68vh;background:var(--papel);border:1px solid var(--linea);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:.86rem;font-variant-numeric:tabular-nums}
+th,td{border:1px solid var(--linea);padding:7px 8px;text-align:center;white-space:nowrap}
+thead th{position:sticky;top:0;background:var(--noche);color:#fff;border-color:#335470;z-index:2;font-weight:600}
+thead small{display:block;color:var(--volt);font-weight:500}
+tbody th{position:sticky;left:0;background:#f5f7f9;text-align:left}
+td.F{background:var(--franco);color:#fff;font-weight:600}
+td.V{background:#e4e9ee;color:var(--suave)}
+tr.hoy-fila th{background:var(--volt);color:#1d1600}
+td.falta{color:var(--mal);font-weight:600}
+
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#132433;border:1px solid #406280;color:#fff;padding:12px 18px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s;width:max-content;max-width:90vw;z-index:9}
+#toast.ver{opacity:1}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{header,nav,.no-print{display:none!important}body{background:#fff}main{padding:0;max-width:none}.tabla{max-height:none;overflow:visible;border:0}table{font-size:9px}th,td{padding:2px 3px}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+[hidden]{display:none!important}
+.campo{font-weight:500;font-size:.92rem;margin-bottom:12px}
+.hora24{display:flex;align-items:center;gap:4px}
+.hora24 select{padding:12px 6px;text-align:center}
+.hora24 span{margin-top:5px;font-weight:600}
+.rapidos{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.rapidos span{font-size:.92rem;font-weight:500}
+
+/* colores por turno */
+:root{--t0:#e4e0f5;--t6:#fdefc4;--t12:#ffdcc0;--t18:#d3e2f7;--t8:#d8efd6;--t16:#f6d9e4;--suave2:#f5f7f9;--previo:#fff6da}
+:root[data-tema=oscuro]{--fondo:#0a1520;--papel:#132535;--tinta:#e6eef5;--suave:#9db0c0;--linea:#2b4357;--suave2:#19303f;--previo:#3a3014;--mal:#ff8d84;--ok:#6fd3a6;--franco:#2f7db3;
+  --t0:#332f55;--t6:#4a401c;--t12:#553320;--t18:#1f3a5c;--t8:#21432b;--t16:#4c2638;color-scheme:dark}
+tbody th{background:var(--suave2)}
+.previo{background:var(--previo)}
+td.t0,.calendario .t0{background:var(--t0)}td.t6,.calendario .t6{background:var(--t6)}td.t12,.calendario .t12{background:var(--t12)}
+td.t18,.calendario .t18{background:var(--t18)}td.t8,.calendario .t8{background:var(--t8)}td.t16,.calendario .t16{background:var(--t16)}
+td.V,.calendario .V,td.L,.calendario .L{background:var(--linea)}
+th.feriado,b.feriado{color:var(--mal)}
+td.mia{border-left:3px solid var(--volt);border-right:3px solid var(--volt);font-weight:600}
+thead th.mia{background:var(--volt);color:#1d1600}thead th.mia small{color:#1d1600}
+tr.hoy-fila td{box-shadow:inset 0 2px var(--volt),inset 0 -2px var(--volt)}
+.mes-nav select{margin:0;min-height:40px;padding:6px 8px;font-weight:600}
+.mes-nav .btn{min-width:44px;font-size:1.3rem}
+.calendario{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.calendario em{font-style:normal;font-size:.78rem;color:var(--suave);text-align:center}
+.calendario div{position:relative;background:var(--papel);border-radius:6px;padding:4px 2px;min-height:48px;text-align:center}
+.calendario b{display:block;font-size:.86rem}
+.calendario span{font-size:.72rem}
+.calendario .F{background:var(--franco);color:#fff}.calendario .F b.feriado{color:#ffd7d3}
+.calendario .es-hoy{outline:2px solid var(--volt)}
+.calendario i{position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--volt);border:1px solid #1d1600}
+@media print{:root[data-tema=oscuro]{--fondo:#fff;--papel:#fff;--tinta:#000;--suave2:#f5f7f9;--linea:#bbb;--t0:#e4e0f5;--t6:#fdefc4;--t12:#ffdcc0;--t18:#d3e2f7;--t8:#d8efd6;--t16:#f6d9e4;color-scheme:light}}

@@ -1,0 +1,24 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function equipo() {
+      return request.auth != null && request.auth.token.email in ['telechea@guardia.local', 'mario@guardia.local', 'blancor@guardia.local', 'milan@guardia.local', 'porchlile@guardia.local', 'alberto@guardia.local', 'caroj@guardia.local', 'najurieta@guardia.local', 'gorosito@guardia.local', 'garciaf@guardia.local', 'noya@guardia.local', 'cagnip@guardia.local', 'blancojl@guardia.local', 'mazah@guardia.local', 'cardosoj@guardia.local'];
+    }
+    function mio() { return request.resource.data.autor == request.auth.token.email; }
+    match /registros/{id} {
+      allow read: if equipo();
+      allow create: if equipo() && mio();
+      allow delete: if equipo() && resource.data.autor == request.auth.token.email;
+    }
+    match /cierres/{id} {
+      allow read: if equipo();
+      allow create: if equipo() && mio();
+      allow delete: if equipo() && resource.data.autor == request.auth.token.email;
+    }
+    match /vacaciones/{id} {
+      allow read: if equipo();
+      allow create: if equipo() && mio();
+      allow delete: if equipo();
+    }
+  }
+}
