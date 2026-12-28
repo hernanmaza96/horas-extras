@@ -25,6 +25,12 @@
    - blancojl@guardia.local
    - mazah@guardia.local
    - cardosoj@guardia.local
+   - lucianoj@guardia.local
+   - vivase@guardia.local
+   - marconep@guardia.local
+   - cardosol@guardia.local
+   - eizaguirrec@guardia.local
+   - pereyrae@guardia.local
    En la web se ingresa solo con la parte anterior a la arroba.
 5. Authentication > Settings > User actions: desactivá "Enable create (sign-up)".
 6. Firestore Database > Create database. En Rules pegá el contenido de firestore.rules y publicá.

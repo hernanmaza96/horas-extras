@@ -17,14 +17,20 @@ const CUADRILLAS = [
   { id: 'r1', zona: 'rural', ancla: '2026-12-25', turnos: [16, 8], gente: ['Gorosito', 'García F.'] },
   { id: 'x', zona: '4x2', ancla: '2026-12-27', turnos: [18, 12, 6, 0], gente: ['Noya', 'Cagni P.'] },
   { id: 'r2', zona: 'rural', ancla: '2026-12-26', turnos: [8, 16], gente: ['Blanco J.L.', 'Maza H.'] },
+  { id: 't1', zona: 'tel', p: 34, nf: 5, ancla: '2026-12-03', turnos: [18, 12, 6, 0], gente: ['Luciano J.'] },
+  { id: 't2', zona: 'tel', p: 34, nf: 5, ancla: '2026-12-04', turnos: [12, 6, 0, 18], gente: ['Vivas E.'] },
+  { id: 't3', zona: 'tel', p: 34, nf: 5, ancla: '2026-12-05', turnos: [6, 0, 18, 12], gente: ['Marcone P.'] },
+  { id: 't4', zona: 'tel', p: 34, nf: 5, ancla: '2026-12-06', turnos: [0, 18, 12, 6], gente: ['Cardoso L.'] },
+  { id: 't5', zona: 'tel', p: 34, nf: 5, ancla: '2026-12-07', turnos: [0, 18, 12, 6], gente: ['Eizaguirre C.'], manual: true, comodin: true },
+  { id: 't6', zona: 'tel', p: 34, nf: 5, ancla: '2026-12-09', turnos: [6, 18], gente: ['Pereyra E.'], manual: true },
   { id: 'v', zona: 'vacaciones', gente: ['Cardoso J.'] }
 ];
 const cuadrilla = id => CUADRILLAS.find(c => c.id === id);
 
 /* Franco: 7 veces el mismo día y después se adelanta uno (ciclo de 48 días) */
-const esFranco = (c, n) => { const r = ((n - num(c.ancla)) % 48 + 48) % 48; return r <= 42 && r % 7 === 0; };
+const esFranco = (c, n) => { const r = ((n - num(c.ancla)) % (c.p || 48) + (c.p || 48)) % (c.p || 48); return r <= 7 * ((c.nf || 7) - 1) && r % 7 === 0; };
 
-const francosHasta = (c, n) => { const d = n - num(c.ancla), q = Math.floor(d / 48), r = d - 48 * q; return 7 * q + (r ? Math.min(Math.floor((r - 1) / 7) + 1, 7) : 0); };
+const francosHasta = (c, n) => { const d = n - num(c.ancla), p = c.p || 48, k = c.nf || 7, q = Math.floor(d / p), r = d - p * q; return k * q + (r ? Math.min(Math.floor((r - 1) / 7) + 1, k) : 0); };
 
 /* Turno de una cuadrilla: hora de inicio, 'F' franco, o null sin datos */
 function turnoCuadrilla(c, n) {
@@ -36,6 +42,10 @@ function turnoCuadrilla(c, n) {
     return Math.floor((d - 1) / 7) % 2 === 0 ? 18 : 6;
   }
   if (esFranco(c, n)) return 'F';
+  if (c.manual) { // S/G: 2 días tras el franco; 1 solo en la semana corta
+    const d = ((n - num(c.ancla)) % 34 + 34) % 34;
+    if (c.comodin && [1, 2, 8, 9, 15, 16, 22, 23, 29].includes(d)) return 'SG';
+  }
   const pasados = francosHasta(c, n) - francosHasta(c, INICIO);
   if (c.id === 'x' && (esFranco(c, n + 1) || esFranco(c, n + 2))) return [16, 8][pasados % 2];
   return c.turnos[pasados % c.turnos.length];
@@ -46,7 +56,7 @@ const CLAVE = 'guardia-v2';
 const NUBE = !!(window.FIREBASE_CONFIG && window.firebase);
 const BASE = [];
 CUADRILLAS.forEach(c => c.gente.forEach((nombre, i) => BASE.push({
-  id: c.id + '-' + i, cuadrilla: c.id, rol: i ? 'ayudante' : 'oficial', nombre,
+  id: c.id + '-' + i, cuadrilla: c.id, rol: c.zona === 'tel' ? 'telefonista' : i ? 'ayudante' : 'oficial', nombre,
   usuario: nombre.normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase()
 })));
 const todas = () => [...BASE, ...datos.movimientos.filter(m => m.alta).map(m => ({ id: m.persona, nombre: m.nombre, usuario: m.usuario, desde: m.desde }))];
@@ -61,7 +71,7 @@ function est(u, f) {
 const activos = (f = hoyISO()) => todas().filter(u => est(u, f));
 const delMes = mes => todas().filter(u => datos.registros.some(r => r.persona === u.id && r.fecha.startsWith(mes)) || Array.from({ length: 31 }, (_, i) => `${mes}-${String(i + 1).padStart(2, '0')}`).some(f => est(u, f)));
 const correo = usuario => usuario + '@guardia.local';
-const datos = { registros: [], vacaciones: [], cierres: [], movimientos: [], cambios: [], claves: {} };
+const datos = { registros: [], vacaciones: [], cierres: [], movimientos: [], cambios: [], horarios: [], claves: {} };
 let db = null, auth = null, escuchas = [];
 if (NUBE) {
   firebase.initializeApp(window.FIREBASE_CONFIG);
@@ -83,7 +93,7 @@ function quitar(col, id) {
   datos[col] = datos[col].filter(x => x.id !== id); guardarLocal();
 }
 function escuchar() {
-  escuchas = ['registros', 'vacaciones', 'cierres', 'movimientos', 'cambios'].map(col => db.collection(col).onSnapshot(s => {
+  escuchas = ['registros', 'vacaciones', 'cierres', 'movimientos', 'cambios', 'horarios'].map(col => db.collection(col).onSnapshot(s => {
     datos[col] = s.docs.map(d => d.data());
     if (col === 'movimientos') identificar();
     if (yo && !['cargar', 'equipo'].includes(vista)) render();
@@ -105,11 +115,13 @@ function turnoSinCambios(u, f) {
 const enLicencia = (u, f) => datos.registros.some(r => r.tipo === 'licencia' && r.persona === u.id && f >= r.fecha && f <= r.hasta);
 const turno = (u, f) => enLicencia(u, f) ? 'L' : turnoProgramado(u, f);
 function turnoProgramado(u, f) {
+  const h = datos.horarios.find(x => x.persona === u.id && x.fecha === f);
+  if (h) return h.turno;
   const c = datos.cambios.find(x => x.fecha === f && (x.a === u.id || x.b === u.id));
   return turnoSinCambios(c ? persona(c.a === u.id ? c.b : c.a) : u, f);
 }
 const hh = h => String(h % 24).padStart(2, '0') + ':00';
-const textoTurno = t => t === 'F' ? 'Franco' : t === 'V' ? 'Vacaciones' : t === 'L' ? 'Licencia médica' : t === null ? 'Sin turno' : `${t} a ${t + 6}`;
+const textoTurno = t => t === 'F' ? 'Franco' : t === 'V' ? 'Vacaciones' : t === 'L' ? 'Licencia médica' : t === null ? 'Sin turno' : t === 'SG' ? 'Comodín (S/G)' : t === 'M' ? 'Sin elegir' : `${t} a ${t + 6}`;
 function cuadrillaEsRural(t) { return t === 8 || t === 16; }
 
 /* ========== Cálculo de horas ========== */
@@ -121,7 +133,7 @@ function calcular(r) {
   if (r.tipo === 'retiro') { res.usado = r.horas; return res; }
   if (r.tipo === 'licencia') return res;
   const u = persona(r.persona), t = turno(u, r.fecha);
-  const franco = t === 'F';
+  const franco = (r.horario ? turnoSinCambios(u, r.fecha) : t) === 'F';
   const saleDeFranco = !franco && turno(u, iso(num(r.fecha) + 1)) === 'F';
   const duracion = (minutos(r.salida) - minutos(r.entrada) + 1440) % 1440;
   if (franco) { res.h100 = redondear(duracion); return res; }
@@ -135,7 +147,13 @@ function calcular(r) {
     extra = redondear(Math.max(0, dif));
     despues = true;
   }
-  if (saleDeFranco && despues) { res.h100 = extra; res.saldo = extra; } else res.h50 = extra;
+  if (saleDeFranco && despues) { res.h100 = extra; res.saldo = extra; return res; }
+  // De 21 a 06 siempre al 100
+  const desde = r.tipo === 'cobertura' ? minutos(r.entrada) : (t + 6) * 60;
+  const largo = r.tipo === 'cobertura' ? duracion : (minutos(r.salida) - desde % 1440 + 1440) % 1440;
+  let noche = 0;
+  if (extra) for (let i = 0; i < largo; i++) { const m = (desde + i) % 1440; if (m >= 1260 || m < 360) noche++; }
+  res.h100 = Math.min(extra, redondear(noche)); res.h50 = extra - res.h100;
   return res;
 }
 function totales(id, mes) {
@@ -147,8 +165,12 @@ function totales(id, mes) {
 const fmt = h => String(h).replace('.', ',') + ' h';
 
 /* Puestos sin nadie en un día */
-function sinCubrir(f) {
+function sinCubrir(f, tel) {
   if (num(f) < INICIO) return [];
+  if (tel) {
+    const hay = activos(f).filter(u => est(u, f).rol === 'telefonista').map(u => turno(u, f));
+    return [0, 6, 12, 18].filter(h => !hay.includes(h)).map(h => `${h} a ${h + 6}`);
+  }
   const hay = { urbano: new Set(), rural: new Set() };
   activos(f).filter(u => est(u, f).rol === 'oficial').forEach(u => {
     const t = turno(u, f);
@@ -188,8 +210,8 @@ function aviso(txt) {
 const opciones = (lista, sel, f = hoyISO()) => lista.map(u => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(u.nombre)}${est(u, f) ? ` (${est(u, f).rol})` : ''}</option>`).join('');
 const MESES = 'Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ');
 const clase = t => t === 'F' ? 'F' : t === 'V' ? 'V' : t === 'L' ? 'L' : t === null ? '' : 't' + t;
-const corto = t => t === 'F' ? 'F' : t === 'V' ? 'Vac.' : t === 'L' ? 'Lic.' : t === null ? '—' : t + ' a ' + (t + 6);
-const nombreGuardia = g => ({ u1: 'Urbana (Telechea)', u2: 'Urbana (Blanco R.)', u3: 'Urbana (Porchlile)', u4: 'Urbana (Caro)', r1: 'Rural (Gorosito)', r2: 'Rural (Blanco J.L.)', x: '4x2', v: 'Cubre vacaciones' })[g];
+const corto = t => t === 'F' ? 'F' : t === 'V' ? 'Vac.' : t === 'L' ? 'Lic.' : t === null ? '—' : t === 'SG' ? 'S/G' : t === 'M' ? 'A elegir' : t + ' a ' + (t + 6);
+const nombreGuardia = g => ({ u1: 'Urbana (Telechea)', u2: 'Urbana (Blanco R.)', u3: 'Urbana (Porchlile)', u4: 'Urbana (Caro)', r1: 'Rural (Gorosito)', r2: 'Rural (Blanco J.L.)', x: '4x2', v: 'Cubre vacaciones', t1: 'Telefonista (Luciano)', t2: 'Telefonista (Vivas)', t3: 'Telefonista (Marcone)', t4: 'Telefonista (Cardoso)', t5: 'Telefonista (Eizaguirre)', t6: 'Telefonista (Pereyra)' })[g];
 /* Feriados nacionales: fijos, Semana Santa, Carnaval y trasladables */
 const cacheFeriados = {};
 function feriados(a) {
@@ -269,7 +291,12 @@ const vistas = {
     <h3>Mi contraseña</h3><form id="f-clave"><label>Contraseña nueva<input name="clave" type="password" minlength="6" required autocomplete="new-password"></label><button class="btn linea">Cambiar contraseña</button></form>`;
   },
   cargar() {
-    return `<h2>Cargar horas</h2><form id="f-carga">
+    const manual = (cuadrilla((est(yo, hoyISO()) || {}).g) || {}).manual;
+    return `${manual ? `<h2>Mi horario</h2><form id="f-horario">
+      <label>Fecha<input type="date" name="fecha" value="${hoyISO()}" min="2026-12-01" required></label>
+      <label>Horario<select name="turno">${[0, 6, 12, 18].map(h => `<option value="${h}">${rango(h)}</option>`).join('')}</select></label>
+      <label>En qué condición<select name="motivo"><option value="normal">Guardia normal</option><option value="extras">Horas extras</option><option value="cambio">Cambio de guardia</option><option value="vacaciones">Cubriendo vacaciones</option></select></label>
+      <button class="btn ancho">Guardar horario</button></form>` : ''}<h2>Cargar horas</h2><form id="f-carga">
       <label>Qué querés cargar<select name="modo"><option value="extra">Horas extras</option><option value="retiro">Franco compensatorio</option><option value="licencia">Licencia médica</option></select></label>
       <label>Fecha (inicio del turno o de la licencia)<input type="date" name="fecha" value="${hoyISO() < '2026-12-01' ? '2026-12-01' : hoyISO()}" min="2026-12-01" required></label>
       <label data-solo="licencia">Hasta (último día de licencia)<input type="date" name="hasta" min="2026-12-01"></label>
@@ -306,7 +333,9 @@ const vistas = {
     const fechas = Array.from({ length: dias }, (_, i) => `${mesVisto}-${String(i + 1).padStart(2, '0')}`);
     const miembros = (g, f) => activos(f).filter(u => est(u, f).g === g).sort((x, y) => est(y, f).rol.localeCompare(est(x, f).rol));
     const mia = (est(yo, hoyISO()) || {}).g;
-    const cabeza = CUADRILLAS.map(c => {
+    const tel = (est(yo, hoyISO()) || {}).rol === 'telefonista';
+    const grupo = CUADRILLAS.filter(c => (c.zona === 'tel') === tel);
+    const cabeza = grupo.map(c => {
       const gente = [...new Map(fechas.flatMap(f => miembros(c.id, f)).map(u => [u.id, u])).values()];
       return `<th class="${c.id === mia ? 'mia' : ''}"><small>${c.zona}</small>${gente.map(u => {
         const desde = fechas.findIndex(f => miembros(c.id, f).includes(u)), hasta = fechas.length - [...fechas].reverse().findIndex(f => miembros(c.id, f).some(x => x.id === u.id));
@@ -314,11 +343,11 @@ const vistas = {
         return esc(u.nombre) + (primero > 0 ? ` (desde ${primero + 1})` : hasta < dias ? ` (hasta ${hasta})` : '');
       }).join('<br>') || 'Sin personal'}</th>`;
     }).join('');
-    const filas = fechas.map((f, i) => `<tr class="${f === hoyISO() ? 'hoy-fila' : ''}"><th class="${esFeriado(f) ? 'feriado' : ''}">${'DLMMJVS'[new Date(f + 'T12:00').getDay()]} ${i + 1}</th>${CUADRILLAS.map(c => {
+    const filas = fechas.map((f, i) => `<tr class="${f === hoyISO() ? 'hoy-fila' : ''}"><th class="${esFeriado(f) ? 'feriado' : ''}">${'DLMMJVS'[new Date(f + 'T12:00').getDay()]} ${i + 1}</th>${grupo.map(c => {
       const turnos = miembros(c.id, f).map(u => turno(u, f)), unicos = [...new Set(turnos)];
       return `<td class="${clase(unicos.length ? unicos[0] : null)}${c.id === mia ? ' mia' : ''}">${unicos.length ? unicos.map(corto).join(' / ') : '—'}</td>`;
-    }).join('')}<td class="falta">${sinCubrir(f).join(', ')}</td></tr>`).join('');
-    return `<h2>Planilla</h2>${selectorMes()}<div class="tabla"><table><thead><tr><th>Día</th>${cabeza}<th>Sin cubrir</th></tr></thead><tbody>${filas}</tbody></table></div>
+    }).join('')}<td class="falta">${sinCubrir(f, tel).join(', ')}</td></tr>`).join('');
+    return `<h2>Planilla${tel ? ' de telefonistas' : ''}</h2>${selectorMes()}<div class="tabla"><table><thead><tr><th>Día</th>${cabeza}<th>Sin cubrir</th></tr></thead><tbody>${filas}</tbody></table></div>
     <p class="no-print" style="margin-top:12px"><button class="btn linea" data-imprimir>Imprimir o guardar PDF</button></p>`;
   },
   equipo() {
@@ -333,7 +362,7 @@ const vistas = {
     <h3>Personal</h3><form id="f-mov"><label>Qué pasó<select name="tipo"><option value="baja">Se jubiló o se fue</option><option value="cambio">Ascenso o cambio de guardia</option><option value="alta">Ingresó alguien nuevo</option></select></label>
     <label data-mov="baja cambio">Persona<select name="persona">${opciones(todas())}</select></label>
     <label data-mov="alta">Nombre<input name="nombre" maxlength="30"></label>
-    <div class="fila" data-mov="alta cambio"><label>Puesto<select name="rol"><option>oficial</option><option>ayudante</option></select></label><label>Guardia<select name="guardia">${CUADRILLAS.map(c => `<option value="${c.id}">${nombreGuardia(c.id)}</option>`).join('')}</select></label></div>
+    <div class="fila" data-mov="alta cambio"><label>Puesto<select name="rol"><option>oficial</option><option>ayudante</option><option>telefonista</option></select></label><label>Guardia<select name="guardia">${CUADRILLAS.map(c => `<option value="${c.id}">${nombreGuardia(c.id)}</option>`).join('')}</select></label></div>
     <label>Desde (primer día con el cambio)<input type="date" name="desde" min="2026-12-01" required></label><button class="btn">Guardar en la planilla</button></form>
     <p class="muted">Los meses anteriores no cambian. Los turnos y francos quedan en la guardia, no en la persona.</p>
     <div class="lista" style="margin-top:12px">${[...datos.movimientos].sort((a, b) => b.desde.localeCompare(a.desde)).map(m => `<div class="item"><span>${esc(persona(m.persona).nombre)}: ${m.alta ? 'ingresa como ' + m.rol + ' en ' + nombreGuardia(m.guardia) : m.guardia === 'baja' ? 'baja' : m.rol + ' en ' + nombreGuardia(m.guardia)}<br><span class="muted">Desde ${fechaCorta(m.desde)} ${m.desde.slice(0, 4)}</span></span><button class="btn linea chico" data-mov-borrar="${m.id}">Borrar</button></div>`).join('') || '<div class="vacio">No hay cambios de personal.</div>'}</div></div>
@@ -346,7 +375,7 @@ function render() {
   if (!yo) return login();
   const menu = [['inicio', 'Inicio'], ['cargar', 'Cargar'], ['mes', 'Mi mes'], ['planilla', 'Planilla'], ['equipo', 'Equipo']];
   const e = est(yo, hoyISO());
-  $('#app').innerHTML = `<header><div><strong>${esc(yo.nombre)}</strong><small>${e ? `${e.rol}, guardia ${cuadrilla(e.g).zona}` : 'sin guardia hoy'}${NUBE ? '' : ' · sin conexión compartida'}</small></div><button class="btn linea chico" data-salir>Salir</button></header>
+  $('#app').innerHTML = `<header><div><strong>${esc(yo.nombre)}</strong><small>${e ? e.rol === 'telefonista' ? 'telefonista' : `${e.rol}, guardia ${cuadrilla(e.g).zona}` : 'sin guardia hoy'}${NUBE ? '' : ' · sin conexión compartida'}</small></div><button class="btn linea chico" data-salir>Salir</button></header>
     <main>${vistas[vista]()}</main><nav>${menu.map(([id, n]) => `<button data-vista="${id}" class="${id === vista ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
   if (vista === 'cargar') completar('fecha');
   if (vista === 'equipo') { actualizarFalta(); actualizarMov(); }
@@ -473,7 +502,23 @@ document.addEventListener('submit', e => {
     if (NUBE) return auth.currentUser.updatePassword(d.clave).then(() => aviso('Contraseña cambiada')).catch(() => aviso('Salí, volvé a ingresar e intentá de nuevo'));
     datos.claves[yo.id] = d.clave; guardarLocal(); f.reset(); return aviso('Contraseña cambiada');
   }
-  if (f.id === 'f-carga') {
+  if (f.id === 'f-horario') {
+    const fecha = d.fecha, t = +d.turno, id = yo.id + '_' + fecha;
+    if (cerrado(yo.id, fecha.slice(0, 7))) return aviso('Ese mes está cerrado');
+    if (enLicencia(yo, fecha)) return aviso('Ese día estás con licencia médica');
+    if (turnoSinCambios(yo, fecha) === 'F' && d.motivo === 'normal') return aviso('Ese día estás de franco: elegí extras, cambio o vacaciones');
+    const otro = persona(yo.id === 't5-0' ? 't6-0' : 't5-0'), per = persona('t6-0');
+    const vac = datos.vacaciones.some(v => v.cubre === per.id && fecha >= v.desde && fecha <= v.hasta)
+      || (yo.id === per.id ? d.motivo === 'vacaciones' : datos.horarios.some(h => h.persona === per.id && h.fecha === fecha && h.motivo === 'vacaciones'));
+    if (!vac && turno(otro, fecha) === t) return aviso(`No se puede: ${otro.nombre} ya está de ${rango(t)}`);
+    datos.registros.filter(x => x.horario === id).forEach(x => quitar('registros', x.id));
+    if (datos.horarios.some(x => x.id === id) && !NUBE) quitar('horarios', id);
+    const h = { id, persona: yo.id, fecha, turno: t, motivo: d.motivo };
+    agregar('horarios', h);
+    if (NUBE) datos.horarios = [...datos.horarios.filter(x => x.id !== id), h];
+    if (d.motivo === 'extras') agregar('registros', { persona: yo.id, fecha, tipo: 'cobertura', horario: id, turno: t, entrada: hh(t), salida: hh(t + 6), motivo: 'Guardia en extras' });
+    aviso('Horario guardado');
+  } else if (f.id === 'f-carga') {
     const r = leerCarga(), mes = r.fecha.slice(0, 7);
     if (cerrado(yo.id, mes)) return aviso('Ese mes está cerrado');
     if (r.tipo === 'licencia') {
