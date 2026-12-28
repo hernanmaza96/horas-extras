@@ -288,6 +288,7 @@ const vistas = {
     <div class="medidor"><div><b>${fmt(m.h50)}</b><span>al 50% este mes</span></div><div><b>${fmt(m.h100)}</b><span>al 100% este mes</span></div><div><b>${fmt(s.saldo - s.usado)}</b><span>saldo franco</span></div></div>
     <h3>Próximos días</h3><div class="lista">${[1, 2, 3, 4, 5, 6, 7].map(i => iso(num(f) + i)).map(d => `<div class="item"><span>${fechaCorta(d)}</span><strong>${textoTurno(turno(yo, d))}</strong></div>`).join('')}</div>
     ${instalador ? '<p style="margin-top:16px"><button class="btn ancho" data-instalar>Instalar en el celular</button></p>' : ''}
+    ${/iphone|ipad|ipod/i.test(navigator.userAgent) && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches ? '<details style="margin-top:16px"><summary class="btn ancho" style="display:block;text-align:center;list-style:none">Instalar en el iPhone</summary><ol><li>Abrí esta página en Safari.</li><li>Tocá Compartir (puede estar dentro de ⋯).</li><li>Elegí "Agregar a inicio".</li><li>Tocá "Agregar".</li></ol></details>' : ''}
     <h3>Mi contraseña</h3><form id="f-clave"><label>Contraseña nueva<input name="clave" type="password" minlength="6" required autocomplete="new-password"></label><button class="btn linea">Cambiar contraseña</button></form>`;
   },
   cargar() {
