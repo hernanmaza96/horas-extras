@@ -516,18 +516,70 @@ async function desbloquear() {
     libre = true; render();
   } catch (e) { aviso('No se pudo desbloquear'); }
 }
-/* ---------- versión nueva ---------- */
-const VERSION = '21';
+/* ---------- actualización de la app ---------- */
+const VERSION = '25';
+let registroSW = null;
+let recargandoPorUpdate = false;
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (recargandoPorUpdate) return;
+    recargandoPorUpdate = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+    .then(reg => { registroSW = reg; return reg.update(); })
+    .catch(() => {});
+}
+async function aplicarActualizacion(boton) {
+  boton.disabled = true;
+  boton.textContent = 'Actualizando…';
+  try {
+    const reg = registroSW || (await navigator.serviceWorker.ready);
+    await reg.update();
+    // El nuevo SW ejecuta skipWaiting al terminar de instalarse.
+    const inicio = Date.now();
+    while (Date.now() - inicio < 12000) {
+      if (reg.waiting) {
+        reg.waiting.postMessage({ tipo: 'ACTIVAR_ACTUALIZACION' });
+        break;
+      }
+      if (reg.installing) {
+        await new Promise(resolve => {
+          const sw = reg.installing;
+          const fin = () => { if (sw.state === 'installed' || sw.state === 'activated' || sw.state === 'redundant') { sw.removeEventListener('statechange', fin); resolve(); } };
+          sw.addEventListener('statechange', fin);
+          fin();
+          setTimeout(resolve, 2500);
+        });
+      } else {
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }
+      if (reg.waiting) { reg.waiting.postMessage({ tipo: 'ACTIVAR_ACTUALIZACION' }); break; }
+      if (!reg.installing) break;
+    }
+    // Si no hubo cambio de controlador (por ejemplo, el SW ya estaba actualizado),
+    // recargamos igualmente con una URL nueva para evitar una página retenida.
+    setTimeout(() => {
+      if (!recargandoPorUpdate) {
+        recargandoPorUpdate = true;
+        location.replace(location.pathname + '?app=' + VERSION + '&actualizada=' + Date.now());
+      }
+    }, 1800);
+  } catch (e) {
+    boton.disabled = false;
+    boton.textContent = 'Reintentar actualización';
+    aviso('No se pudo actualizar. Revisá tu conexión e intentá nuevamente.');
+  }
+}
 async function buscarVersion() {
   try {
-    const v = (await (await fetch('version.json', { cache: 'no-store' })).json()).version;
+    const respuesta = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!respuesta.ok) return;
+    const v = String((await respuesta.json()).version);
     if (v === VERSION || $('.nueva')) return;
     const d = document.createElement('div'); d.className = 'nueva';
-    d.innerHTML = '<span>Hay una versión nueva</span><button class="btn chico">Actualizar</button>';
-    d.querySelector('button').onclick = async () => {
-      if (window.caches) await Promise.all((await caches.keys()).map(k => caches.delete(k)));
-      location.replace(location.pathname + '?act=' + encodeURIComponent(v));
-    };
+    d.innerHTML = '<span>Hay una versión nueva</span><button class="btn chico" type="button">Actualizar</button>';
+    d.querySelector('button').onclick = function () { aplicarActualizacion(this); };
     document.body.appendChild(d);
   } catch (e) {}
 }

@@ -45,3 +45,10 @@
 - En "Mi mes", debajo del botón de WhatsApp, se pueden editar y guardar las fechas Desde/Hasta del período de horas.
 - Los totales, registros compartidos por WhatsApp y PDF de Mi mes respetan el período personalizado.
 - Los períodos se guardan por usuario y mes. Si usás Firebase, publicá también las nuevas reglas de `firestore.rules` para habilitar la colección `periodos`.
+
+
+### Versión 25 – actualización automática
+- El botón «Actualizar» solicita una actualización del Service Worker, espera su activación y recarga la aplicación.
+- Al activarse, se eliminan las cachés antiguas `guardia-*`.
+- `version.json` publica la versión 25; una vez instalada, el aviso deja de mostrarse.
+- Publicar también `version.json` en la raíz del sitio junto con el resto de los archivos.
