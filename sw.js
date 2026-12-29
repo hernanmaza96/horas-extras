@@ -1,6 +1,6 @@
 /* Guardia Reclamos: instalación y activación confiable */
-const CACHE = 'guardia-28';
-const ARCHIVOS = ['./', 'index.html', 'style.css', 'script.js', 'firebase-config.js', 'manifest.json'];
+const CACHE = 'guardia-31';
+const ARCHIVOS = ['./', 'index.html', 'style.css', 'script.js', 'firebase-config.js', 'manifest.json', 'version.json'];
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
