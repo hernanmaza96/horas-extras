@@ -559,101 +559,14 @@ async function desbloquear() {
     libre = true; render();
   } catch (e) { aviso('No se pudo desbloquear'); }
 }
-/* ---------- actualización de la app ---------- */
-const VERSION = '29';
-let registroSW = null;
-let recargandoPorUpdate = false;
-let promesaCambioControlador = null;
-
+/* ---------- service worker (sin aviso manual de actualización) ---------- */
+// El navegador gestiona el ciclo de vida del Service Worker automáticamente.
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (recargandoPorUpdate) return;
-    recargandoPorUpdate = true;
-    const avisoUpdate = $('.nueva');
-    if (avisoUpdate) avisoUpdate.remove();
-    location.reload();
-  });
-  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
-    .then(reg => { registroSW = reg; return reg.update(); })
-    .catch(() => {});
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+  }, { once: true });
 }
 
-function esperarEstado(worker, estados, limite = 20000) {
-  return new Promise(resolve => {
-    if (!worker || estados.includes(worker.state)) return resolve(worker && worker.state);
-    const fin = () => {
-      if (estados.includes(worker.state)) {
-        worker.removeEventListener('statechange', fin);
-        resolve(worker.state);
-      }
-    };
-    worker.addEventListener('statechange', fin);
-    setTimeout(() => { worker.removeEventListener('statechange', fin); resolve(worker.state); }, limite);
-  });
-}
-
-async function aplicarActualizacion(boton) {
-  const avisoUpdate = boton.closest('.nueva');
-  boton.disabled = true;
-  boton.textContent = 'Descargando actualización…';
-  let resolverCambio;
-  const cambioControlador = new Promise(resolve => {
-    resolverCambio = resolve;
-    navigator.serviceWorker.addEventListener('controllerchange', () => resolve('actualizado'), { once: true });
-    setTimeout(() => resolve('timeout'), 20000);
-  });
-  try {
-    const reg = registroSW || await navigator.serviceWorker.ready;
-    registroSW = reg;
-    await reg.update();
-
-    let worker = reg.installing;
-    if (worker) await esperarEstado(worker, ['installed', 'activated', 'redundant']);
-    if (reg.waiting) reg.waiting.postMessage({ tipo: 'ACTIVAR_ACTUALIZACION' });
-
-    const resultado = await cambioControlador;
-    if (resultado === 'actualizado') {
-      // El listener global recarga la página al cambiar el controlador.
-      return;
-    }
-
-    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
-    const remota = r.ok ? String((await r.json()).version) : VERSION;
-    if (remota === VERSION) {
-      if (avisoUpdate) avisoUpdate.remove();
-      aviso('La aplicación ya está actualizada.');
-    } else {
-      boton.disabled = false;
-      boton.textContent = 'Reintentar actualización';
-      aviso('La nueva versión todavía no se pudo instalar. Revisá la conexión e intentá nuevamente.');
-    }
-  } catch (e) {
-    boton.disabled = false;
-    boton.textContent = 'Reintentar actualización';
-    aviso('No se pudo actualizar. Revisá tu conexión e intentá nuevamente.');
-  }
-}
-
-async function buscarVersion() {
-  try {
-    const respuesta = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
-    if (!respuesta.ok) return;
-    const remota = String((await respuesta.json()).version);
-    const existente = $('.nueva');
-    if (remota === VERSION) {
-      if (existente) existente.remove();
-      return;
-    }
-    if (existente) return;
-    const d = document.createElement('div');
-    d.className = 'nueva';
-    d.innerHTML = '<span>Hay una versión nueva disponible</span><button class="btn chico" type="button">Actualizar</button>';
-    d.querySelector('button').onclick = function () { aplicarActualizacion(this); };
-    document.body.appendChild(d);
-  } catch (e) {}
-}
-buscarVersion();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) buscarVersion(); });
 /* ---------- carteles ---------- */
 function cartel(html) {
   const d = document.createElement('div'); d.className = 'capa';

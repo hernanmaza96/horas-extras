@@ -1,43 +1,28 @@
-/* Guardia Reclamos: instalación y activación confiable */
-const CACHE = 'guardia-31';
-const ARCHIVOS = ['./', 'index.html', 'style.css', 'script.js', 'firebase-config.js', 'manifest.json', 'version.json'];
+/* Guardia Reclamos: Service Worker PWA, sin notificaciones manuales de actualización. */
+const CACHE = 'guardia-pwa-33';
+const ARCHIVOS = ['./','./index.html','./style.css?v=33','./script.js?v=33','./firebase-config.js','./manifest.json'];
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    await cache.addAll(ARCHIVOS);
+    await cache.addAll(ARCHIVOS.map(url => new Request(url, {cache:'reload'})));
     await self.skipWaiting();
   })());
-});
-self.addEventListener('message', event => {
-  if (event.data && event.data.tipo === 'ACTIVAR_ACTUALIZACION') self.skipWaiting();
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key.startsWith('guardia-') && key !== CACHE).map(key => caches.delete(key)));
+    await Promise.all(keys.filter(k => k.startsWith('guardia-pwa-') && k !== CACHE).map(k => caches.delete(k)));
     await self.clients.claim();
   })());
 });
 self.addEventListener('fetch', event => {
-  const request = event.request;
-  const url = new URL(request.url);
-  if (request.method !== 'GET' || (url.origin !== self.location.origin && url.hostname !== 'www.gstatic.com')) return;
-  if (url.origin === self.location.origin && url.pathname.endsWith('/version.json')) {
-    event.respondWith(fetch(request, { cache: 'no-store' }));
-    return;
-  }
+  const request=event.request, url=new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   event.respondWith((async () => {
     try {
-      const response = await fetch(request);
-      if (response && response.ok) {
-        const copy = response.clone();
-        caches.open(CACHE).then(cache => cache.put(request, copy)).catch(() => {});
-      }
+      const response=await fetch(request,{cache:'no-store'});
+      if(response && response.ok){const cache=await caches.open(CACHE);await cache.put(request,response.clone());}
       return response;
-    } catch (error) {
-      const cached = await caches.match(request);
-      if (cached) return cached;
-      throw error;
-    }
+    } catch(error) { const cached=await caches.match(request); if(cached)return cached; throw error; }
   })());
 });
