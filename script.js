@@ -69,7 +69,11 @@ function est(u, f) {
   return e;
 }
 const activos = (f = hoyISO()) => todas().filter(u => est(u, f));
-const delMes = mes => todas().filter(u => datos.registros.some(r => r.persona === u.id && r.fecha.startsWith(mes)) || Array.from({ length: 31 }, (_, i) => `${mes}-${String(i + 1).padStart(2, '0')}`).some(f => est(u, f)));
+// El período cierra el 20: del 21 en adelante cuenta para el mes siguiente
+function periodo(f) { const [a, m, d] = f.split('-').map(Number); return new Date(Date.UTC(a, m - 1 + (d > 20 ? 1 : 0), 1)).toISOString().slice(0, 7); }
+const enPer = (f, mes) => periodo(f).startsWith(mes);
+const rangoPeriodo = mes => { const [a, m] = mes.split('-').map(Number); return `21/${String(m === 1 ? 12 : m - 1).padStart(2, '0')} al 20/${String(m).padStart(2, '0')}`; };
+const delMes = mes => todas().filter(u => datos.registros.some(r => r.persona === u.id && enPer(r.fecha, mes)) || Array.from({ length: 31 }, (_, i) => `${mes}-${String(i + 1).padStart(2, '0')}`).some(f => est(u, f)));
 const correo = usuario => usuario + '@guardia.local';
 const datos = { registros: [], vacaciones: [], cierres: [], movimientos: [], cambios: [], horarios: [], claves: {} };
 let db = null, auth = null, escuchas = [];
@@ -172,7 +176,7 @@ function calcular(r) {
 }
 function totales(id, mes) {
   const s = { h50: 0, h100: 0, saldo: 0, usado: 0 };
-  datos.registros.filter(r => r.persona === id && (!mes || r.fecha.startsWith(mes)))
+  datos.registros.filter(r => r.persona === id && (!mes || enPer(r.fecha, mes)))
     .forEach(r => { const c = calcular(r); for (const k in s) s[k] += c[k]; });
   return s;
 }
@@ -243,7 +247,7 @@ function feriados(a) {
 }
 const esFeriado = f => feriados(+f.slice(0, 4)).has(f);
 const nombreMes = m => { const s = new Date(m + '-15T12:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }); return s[0].toUpperCase() + s.slice(1); };
-const mesActual = () => hoyISO().slice(0, 7) < '2026-12' ? '2026-12' : hoyISO().slice(0, 7);
+const mesActual = () => periodo(hoyISO()) < '2026-12' ? '2026-12' : periodo(hoyISO());
 const selectorMes = () => {
   const [a, m] = mesVisto.split('-').map(Number);
   return `<div class="mes-nav no-print"><button class="btn linea chico" data-mes="-1" aria-label="Mes anterior">‹</button>
@@ -263,14 +267,20 @@ function selectorIngreso() {
   return `<h2>Urbana</h2><div class="dia-barra">${[0, 6, 12, 18].map(boton).join('')}</div>
     <h2>Rural</h2><div class="dia-barra rural">${[8, 16].map(boton).join('')}</div><div id="guardia">${deGuardia()}</div>`;
 }
+function botonIOS() {
+  const ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  if (!ios || navigator.standalone || matchMedia('(display-mode: standalone)').matches) return '';
+  const paso = /CriOS/.test(ua) ? 'En Chrome, tocá Compartir, a la derecha de la dirección.' : 'En Safari, tocá Compartir (puede estar dentro de ⋯).';
+  return `<details class="ios"><summary class="btn ancho">Instalar en el iPhone</summary><ol><li>${paso}</li><li>Elegí “Agregar a inicio”.</li><li>Tocá “Agregar”.</li></ol></details>`;
+}
 function login() {
   $('#app').innerHTML = `<div class="login"><div class="login-caja">
-    <img src="icon-192.png" alt=""><h1>Guardia<br>Reclamos</h1><p>Horas extras y francos de la cooperativa</p>
+    <img src="icon-192.png" alt=""><h1>Guardia<br>Reclamos</h1>
     <form id="f-login">
       <label>Usuario<input name="usuario" autocomplete="username" autocapitalize="none" required></label>
       <label>Contraseña<span style="display:flex;gap:8px"><input style="flex:1;min-width:0" name="clave" type="password" autocomplete="current-password" required><button type="button" class="btn linea chico" data-ver aria-label="Mostrar contraseña">👁</button></span></label>
       <button class="btn ancho">Ingresar</button>
-    </form><div id="horarios">${selectorIngreso()}</div>
+    </form>${botonIOS()}<div id="horarios">${selectorIngreso()}</div>
   </div></div>`;
 }
 
@@ -281,7 +291,7 @@ function filaRegistro(r) {
   const horas = r.tipo === 'retiro' ? `−${fmt(c.usado)}` : r.tipo === 'licencia' ? `${num(r.hasta) - num(r.fecha) + 1} d` : [c.h50 ? `${fmt(c.h50)} 50%` : '', c.h100 ? `${fmt(c.h100)} 100%` : ''].filter(Boolean).join('<br>') || '0 h';
   return `<div class="item"><div><strong>${titulo}</strong>
     <div class="muted">${fechaCorta(r.fecha)}${r.hasta ? ' al ' + fechaCorta(r.hasta) : ''}${r.entrada ? `, de ${r.entrada} a ${r.salida}` : ''}${r.motivo ? '. ' + esc(r.motivo) : ''}</div>
-    ${cerrado(r.persona, r.fecha.slice(0, 7)) ? '' : `<div class="acciones"><button class="btn linea chico" data-editar="${r.id}">Editar</button> <button class="btn chico peligro" data-borrar="${r.id}">Borrar</button></div>`}
+    ${cerrado(r.persona, periodo(r.fecha)) ? '' : `<div class="acciones"><button class="btn linea chico" data-editar="${r.id}">Editar</button> <button class="btn chico peligro" data-borrar="${r.id}">Borrar</button></div>`}
   </div><div class="horas">${horas}</div></div>`;
 }
 
@@ -292,7 +302,7 @@ const vistas = {
     const f = hoyISO(), t = turno(yo, f);
     let franco = null;
     for (let i = 1; i < 40 && !franco; i++) if (turno(yo, iso(num(f) + i)) === 'F') franco = iso(num(f) + i);
-    const m = totales(yo.id, f.slice(0, 7)), s = totales(yo.id);
+    const m = totales(yo.id, periodo(f)), s = totales(yo.id);
     const ahora = (new Date().getHours() * 60 + new Date().getMinutes()) / 14.4;
     return `<section class="hoy t${t}"><div class="muted">Hoy, ${fechaCorta(f)}</div>
       <div class="hora">${typeof t === 'number' ? (t === 0 || t >= 18 ? '<span aria-hidden="true">🌙</span>' : '<span aria-hidden="true">☀️</span>') : ''}<span>${textoTurno(t)}</span></div>
@@ -301,10 +311,12 @@ const vistas = {
       <p class="muted">Próxima guardia: ${(() => { for (let i = 1; i < 40; i++) { const d = iso(num(f) + i), x = turno(yo, d); if (typeof x === 'number') return `${fechaCorta(d)}, ${textoTurno(x)}`; } return 'sin datos'; })()}</p>
       <p class="muted">Próximo franco: ${franco ? fechaCorta(franco) : 'sin datos'}</p></section>
     <div class="medidor"><div><b>${fmt(m.h50)}</b><span>al 50% este mes</span></div><div><b>${fmt(m.h100)}</b><span>al 100% este mes</span></div><div><b>${fmt(s.saldo - s.usado)}</b><span>saldo franco</span></div></div>
-    ${num(f) >= num(iso(num(f) + 4).slice(0, 7) + '-01') && iso(num(f) + 4).slice(0, 7) !== f.slice(0, 7) && !cerrado(yo.id, f.slice(0, 7)) ? '<p class="previo">Se termina el mes: revisá tus horas y cerralo en “Mi mes”.</p>' : ''}
+    ${+f.slice(8) >= 15 && +f.slice(8) <= 20 && !cerrado(yo.id, periodo(f)) ? '<p class="previo">El 20 cierran las horas extras: revisá las tuyas y cerrá el período en “Mi mes”.</p>' : ''}
+    <h3>Pronóstico de 7 días</h3><div id="clima"></div>
     <h3>Próximos días</h3><div class="lista">${[1, 2, 3, 4, 5, 6, 7].map(i => iso(num(f) + i)).map(d => `<div class="item"><span>${fechaCorta(d)}</span><strong>${textoTurno(turno(yo, d))}</strong></div>`).join('')}</div>
     ${instalador ? '<p style="margin-top:16px"><button class="btn ancho" data-instalar>Instalar en el celular</button></p>' : ''}
-    ${/iphone|ipad|ipod/i.test(navigator.userAgent) && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches ? '<details style="margin-top:16px"><summary class="btn ancho" style="display:block;text-align:center;list-style:none">Instalar en el iPhone</summary><ol><li>Abrí esta página en Safari.</li><li>Tocá Compartir (puede estar dentro de ⋯).</li><li>Elegí "Agregar a inicio".</li><li>Tocá "Agregar".</li></ol></details>' : ''}
+    ${botonIOS()}
+    ${window.PublicKeyCredential ? `<h3>Ingreso rápido</h3><p><button class="btn linea ancho" data-bio>${guardado(claveBio()) ? 'Desactivar' : 'Activar'} huella, rostro o patrón</button></p>` : ''}
     <h3>Mi contraseña</h3><form id="f-clave"><label>Contraseña nueva<span style="display:flex;gap:8px"><input style="flex:1;min-width:0" name="clave" type="password" minlength="6" required autocomplete="new-password"><button type="button" class="btn linea chico" data-ver aria-label="Mostrar contraseña">👁</button></span></label><button class="btn linea">Cambiar contraseña</button></form>`;
   },
   cargar() {
@@ -337,13 +349,14 @@ const vistas = {
     });
     const calendario = `<div class="calendario">${['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'].map(d => `<em>${d}</em>`).join('')}${'<span></span>'.repeat(hueco)}${celdas.join('')}</div><p class="muted">El punto marca días con horas cargadas; el número rojo, feriado.</p>`;
     const t = totales(yo.id, mesVisto), c = cerrado(yo.id, mesVisto);
-    const l = datos.registros.filter(r => r.persona === yo.id && r.fecha.startsWith(mesVisto)).sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const l = datos.registros.filter(r => r.persona === yo.id && enPer(r.fecha, mesVisto)).sort((a, b) => b.fecha.localeCompare(a.fecha));
     return `<h2>Mi mes</h2>${selectorMes()}<div class="medidor"><div><b>${fmt(t.h50)}</b><span>al 50%</span></div><div><b>${fmt(t.h100)}</b><span>al 100%</span></div><div><b>${fmt(t.saldo)}</b><span>franco ganado</span></div></div>
     <p style="margin-top:12px"><button class="btn linea ancho" data-whatsapp>Compartir por WhatsApp</button></p>
+    <p class="muted">Período: ${rangoPeriodo(mesVisto)}</p>
     <h3>Año ${mesVisto.slice(0, 4)}</h3>${(() => { const a = totales(yo.id, mesVisto.slice(0, 4)), s = totales(yo.id); return `<div class="medidor"><div><b>${fmt(a.h50)}</b><span>al 50%</span></div><div><b>${fmt(a.h100)}</b><span>al 100%</span></div><div><b>${fmt(s.saldo - s.usado)}</b><span>saldo franco</span></div></div>`; })()}
     <h3>Calendario</h3>${leyenda()}${calendario}
     <h3>Registros</h3><div class="lista">${l.map(filaRegistro).join('') || '<div class="vacio">No hay registros este mes. Cargá el primero desde "Cargar".</div>'}</div>
-    <p style="margin-top:14px"><button class="btn ${c ? 'linea' : ''}" data-cierre>${c ? 'Reabrir mes' : 'Cerrar mes'}</button>${c ? ' <button class="btn" data-pdf>Descargar PDF</button>' : ''}</p>
+    <p style="margin-top:14px"><button class="btn ${c ? 'linea' : ''}" data-cierre>${c ? 'Reabrir mes' : 'Cerrar mes'}</button>${c ? ' <button class="btn" data-pdf>Descargar PDF</button>' : ''} <button class="btn linea" data-historial>Descargar mi historial</button></p>
     <p class="muted">${c ? 'Mes cerrado: no se puede modificar.' : 'Al cerrarlo ya no se pueden agregar ni borrar registros.'}</p>`;
   },
   planilla() {
@@ -420,13 +433,122 @@ const ICONOS = {
   inicio: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', cargar: 'M12 5v14M5 12h14', mes: 'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5',
   planilla: 'M3 4h18v16H3zM3 10h18M3 15h18M9 4v16', equipo: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 010 7M18 15c2.5.5 4 2.5 4 6'
 };
+// Pronóstico del día (Open-Meteo, sin clave), según la ubicación del celular
+let clima = { texto: '', hora: 0 };
+const abiertos = new Set();
+document.addEventListener('toggle', e => {
+  const f = e.target.dataset && e.target.dataset.dia;
+  if (!f) return;
+  if (e.target.open) abiertos.add(f); else abiertos.delete(f);
+  clima.texto = $('#clima').innerHTML;
+}, true);
+function mostrarClima() {
+  const el = $('#clima');
+  if (!el) return;
+  el.innerHTML = clima.texto || 'Buscando el pronóstico…';
+  if (Date.now() - clima.hora < 30 * 60000) return;
+  clima.hora = Date.now();
+  const poner = t => { clima.texto = t; const e = $('#clima'); if (e) e.innerHTML = t; const b = $('#bv-clima'); if (b) b.innerHTML = alertaClima(); };
+  const fallo = t => { clima.hora = Date.now() - 29 * 60000; poner(t); };
+  if (!navigator.geolocation) return fallo('Este celular no permite ver la ubicación.');
+  navigator.geolocation.getCurrentPosition(p => {
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.coords.latitude.toFixed(2)}&longitude=${p.coords.longitude.toFixed(2)}&current=temperature_2m&hourly=temperature_2m,precipitation_probability,weather_code,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max&timezone=auto&forecast_days=7`, { cache: 'no-store' })
+      .then(x => { if (!x.ok) throw 0; return x.json(); }).then(j => {
+        const d = j.daily, n = Math.round;
+        const cielo = c => c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c >= 95 ? '⛈️' : c >= 71 && c <= 77 ? '❄️' : '🌧️';
+        const h = j.hourly, avisos = [], ahora = new Date().getHours();
+        const dias = d.time.map((f, i) => {
+          const dia = i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : fechaCorta(f), c = d.weather_code[i], ll = d.precipitation_probability_max[i] || 0;
+          if (c >= 95) avisos.push(`⛈️ Tormenta: ${dia}`); else if (ll >= 60) avisos.push(`🌧️ Lluvia: ${dia} (${ll}%)`);
+          const horas = h.time.map((t, k) => ({ f: t.slice(0, 10), h: +t.slice(11, 13), k })).filter(x => x.f === f && (i > 0 || x.h >= ahora));
+          const tramos = horas.filter(x => h.precipitation_probability[x.k] >= 40).reduce((t, x) => { const u = t[t.length - 1]; if (u && u[1] === x.h) u[1]++; else t.push([x.h, x.h + 1]); return t; }, []);
+          const resumen = tramos.length ? 'Lluvia probable de ' + tramos.map(([a, b]) => `${a} a ${b} h`).join(' y de ') : 'Sin lluvias probables';
+          const filas = horas.map(x => `<tr class="${h.precipitation_probability[x.k] >= 40 ? 'llueve' : ''}"><td>${x.h} h</td><td>${cielo(h.weather_code[x.k])}</td><td>${n(h.temperature_2m[x.k])}°</td><td>${h.precipitation_probability[x.k] || 0}%</td><td>${n(h.wind_gusts_10m[x.k])}</td></tr>`).join('');
+          return `<details class="dia" data-dia="${f}" ${abiertos.has(f) ? 'open' : ''}><summary><span>${cielo(c)}</span><span><strong>${dia}</strong><small>${resumen}</small></span><b>${n(d.temperature_2m_min[i])}° / ${n(d.temperature_2m_max[i])}°</b></summary><p>Lluvia ${ll}% · ráfagas hasta ${n(d.wind_gusts_10m_max[i])} km/h</p><table><tr><th>Hora</th><th>Cielo</th><th>Temp.</th><th>Lluvia</th><th>Ráfagas km/h</th></tr>${filas}</table></details>`;
+        });
+        poner((avisos.length ? `<div class="alerta">⚠️ ${avisos.join('<br>')}</div>` : '') + `<div class="ahora">${n(j.current.temperature_2m)}° <small>ahora · tocá un día para ver las horas</small></div>` + dias.join(''));
+      }).catch(() => fallo('No se pudo cargar el pronóstico.'));
+  }, () => fallo('Permití la ubicación para ver el pronóstico.'), { timeout: 10000, maximumAge: 3600000 });
+}
+let libre = false;
+const claveBio = () => 'bio_' + yo.id;
+const guardado = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const azar = () => crypto.getRandomValues(new Uint8Array(32));
+async function activarBio() {
+  if (guardado(claveBio())) { localStorage.removeItem(claveBio()); aviso('Desbloqueo desactivado'); return render(); }
+  try {
+    const c = await navigator.credentials.create({ publicKey: { challenge: azar(), rp: { name: 'Guardia Reclamos' }, user: { id: azar(), name: yo.usuario, displayName: yo.nombre }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, timeout: 60000 } });
+    localStorage.setItem(claveBio(), btoa(String.fromCharCode(...new Uint8Array(c.rawId))));
+    libre = true; aviso('Desbloqueo activado'); render();
+  } catch (e) { aviso('No se pudo activar en este celular'); }
+}
+async function desbloquear() {
+  try {
+    const id = Uint8Array.from(atob(guardado(claveBio())), x => x.charCodeAt(0));
+    await navigator.credentials.get({ publicKey: { challenge: azar(), allowCredentials: [{ type: 'public-key', id }], userVerification: 'required', timeout: 60000 } });
+    libre = true; render();
+  } catch (e) { aviso('No se pudo desbloquear'); }
+}
+/* ---------- versión nueva ---------- */
+const VERSION = '18';
+async function buscarVersion() {
+  try {
+    const v = (await (await fetch('version.json', { cache: 'no-store' })).json()).version;
+    if (v === VERSION || $('.nueva')) return;
+    const d = document.createElement('div'); d.className = 'nueva';
+    d.innerHTML = '<span>Hay una versión nueva</span><button class="btn chico">Actualizar</button>';
+    d.querySelector('button').onclick = async () => {
+      if (window.caches) await Promise.all((await caches.keys()).map(k => caches.delete(k)));
+      location.replace(location.pathname + '?act=' + encodeURIComponent(v));
+    };
+    document.body.appendChild(d);
+  } catch (e) {}
+}
+buscarVersion();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) buscarVersion(); });
+/* ---------- carteles ---------- */
+function cartel(html) {
+  const d = document.createElement('div'); d.className = 'capa';
+  d.innerHTML = `<div class="cartel" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(d);
+  return d;
+}
+const preguntar = texto => new Promise(ok => {
+  const d = cartel(`<p><strong>${esc(texto)}</strong></p><button class="btn" data-r="1">Aceptar</button><button class="btn linea">Cancelar</button>`);
+  d.onclick = e => { e.stopPropagation(); const b = e.target.closest('button'); if (b) { d.remove(); ok(!!b.dataset.r); } };
+});
+const alertaClima = () => (clima.texto.match(/<div class="alerta">([\s\S]*?)<\/div>/) || [])[1] || '';
+let saludado = false;
+function bienvenida() {
+  if (!yo) return;
+  const h = new Date().getHours(), hoy = hoyISO(), t = totales(yo.id, periodo(hoy));
+  let franco = 'sin datos';
+  for (let i = 0; i < 40; i++) { const f = iso(num(hoy) + i); if (turno(yo, f) === 'F') { franco = i ? fechaCorta(f) : 'hoy'; break; } }
+  const d = cartel(`<img src="icon-192.png" alt=""><h2>${h >= 6 && h < 13 ? 'Buen día' : h >= 13 && h < 20 ? 'Buenas tardes' : 'Buenas noches'}</h2><p>¡Bienvenido, <strong>${esc(yo.nombre)}</strong>!</p>
+    <p>Hoy: ${textoTurno(turno(yo, hoy))}<br>Próximo franco: ${franco}<br>Período: ${fmt(t.h50)} al 50% · ${fmt(t.h100)} al 100%</p><p id="bv-clima">${alertaClima()}</p><button class="btn">Continuar</button>`);
+  d.onclick = e => { e.stopPropagation(); if (e.target === d || e.target.closest('button')) d.remove(); };
+  setTimeout(() => d.remove(), 9000);
+}
+function historial() {
+  const celda = x => `"${String(x == null ? '' : x).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+  const filas = datos.registros.filter(r => r.persona === yo.id).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(r => { const c = calcular(r); return [r.fecha, periodo(r.fecha), r.tipo, r.entrada, r.salida, fmt(c.h50), fmt(c.h100), r.motivo]; });
+  if (!filas.length) return aviso('Todavía no tenés horas cargadas');
+  const csv = '\ufeff' + [['Fecha', 'Período', 'Tipo', 'Entrada', 'Salida', '50%', '100%', 'Motivo'], ...filas].map(f => f.map(celda).join(';')).join('\r\n');
+  descargarPDF(csv, `mis-horas-${hoyISO()}.csv`, 'text/csv');
+}
 function render() {
-  if (!yo) return login();
+  if (!yo) { saludado = false; libre = false; login(); const u = $('[name="usuario"]'); if (u && !u.value) u.value = guardado('usuario') || ''; return; }
+  if (guardado(claveBio()) && !libre) {
+    $('#app').innerHTML = `<div class="login"><div class="login-caja"><img src="icon-192.png" alt=""><h1>${esc(yo.nombre)}</h1><button class="btn ancho" data-desbloquear>Desbloquear con el celular</button><p><button class="btn linea ancho" data-salir>Entrar con contraseña</button></p></div></div>`;
+    return;
+  }
   const menu = [['inicio', 'Inicio'], ['cargar', 'Cargar'], ['mes', 'Mi mes'], ['planilla', 'Planilla'], ['equipo', 'Equipo']];
   const e = est(yo, hoyISO());
   $('#app').innerHTML = `<header><div><strong>${esc(yo.nombre)}</strong><small>${e ? e.rol === 'telefonista' ? 'telefonista' : `${e.rol}, guardia ${cuadrilla(e.g).zona}` : 'sin guardia hoy'}${NUBE ? '' : ' · sin conexión compartida'}<span id="sync"></span></small></div><button class="btn linea chico" data-salir>Salir</button></header>
     <main>${vistas[vista]()}</main><nav>${menu.map(([id, n]) => `<button data-vista="${id}" class="${id === vista ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONOS[id]}"/></svg>${n}</button>`).join('')}</nav>`;
   estadoSync();
+  mostrarClima();
+  if (!saludado) { saludado = true; setTimeout(bienvenida, 1500); }
   if (vista === 'cargar') completar('fecha');
   if (vista === 'equipo') { actualizarFalta(); actualizarMov(); }
 }
@@ -491,7 +613,7 @@ function actualizarMov() {
 }
 function whatsapp() {
   const t = totales(yo.id, mesVisto), s = totales(yo.id);
-  const lineas = datos.registros.filter(r => r.persona === yo.id && r.fecha.startsWith(mesVisto)).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(r => {
+  const lineas = datos.registros.filter(r => r.persona === yo.id && enPer(r.fecha, mesVisto)).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(r => {
     const c = calcular(r);
     const motivo = r.motivo ? `\nMotivo: ${r.motivo}` : '';
     const dia = x => `${x.slice(8)}/${x.slice(5, 7)}`;
@@ -502,8 +624,8 @@ function whatsapp() {
 }
 function pdfMes(mes) {
   const t = totales(yo.id, mes), dia = x => x.split('-').reverse().join('/');
-  const lineas = ['COOPERATIVA - GUARDIA DE RECLAMOS', `Horas extras de ${yo.nombre} - ${nombreMes(mes)}`, '', ['Fecha', 'Detalle', '50%', '100%']];
-  datos.registros.filter(r => r.persona === yo.id && r.fecha.startsWith(mes)).sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach(r => {
+  const lineas = ['COOPERATIVA - GUARDIA DE RECLAMOS', `Horas extras de ${yo.nombre} - ${nombreMes(mes)} (${rangoPeriodo(mes)})`, '', ['Fecha', 'Detalle', '50%', '100%']];
+  datos.registros.filter(r => r.persona === yo.id && enPer(r.fecha, mes)).sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach(r => {
     const c = calcular(r);
     const que = r.tipo === 'licencia' ? 'Licencia médica hasta ' + dia(r.hasta || r.fecha) : r.tipo === 'retiro' ? 'Franco compensatorio: ' + fmt(c.usado) : `${r.entrada || ''} a ${r.salida || ''}${r.cubre ? ', cubrió a ' + persona(r.cubre).nombre : ''}`;
     lineas.push([dia(r.fecha), que, fmt(c.h50), fmt(c.h100)]);
@@ -530,10 +652,10 @@ function crearPDF(lineas) {
   pdf += `xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${obj.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
   return Uint8Array.from(pdf, ch => ch.charCodeAt(0));
 }
-function descargarPDF(bytes, nombre) {
-  const blob = new Blob([bytes], { type: 'application/pdf' });
+function descargarPDF(bytes, nombre, tipo = 'application/pdf') {
+  const blob = new Blob([bytes], { type: tipo });
   const bajar = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); };
-  const archivo = new File([blob], nombre, { type: 'application/pdf' });
+  const archivo = new File([blob], nombre, { type: tipo });
   if (/iphone|ipad|ipod/i.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files: [archivo] }))
     navigator.share({ files: [archivo] }).catch(e => { if (e.name !== 'AbortError') bajar(); });
   else bajar();
@@ -546,7 +668,7 @@ function excel(tipo) {
     delMes(mesVisto).forEach(u => { const t = totales(u.id, mesVisto); filas.push([u.nombre, (est(u, mesVisto + '-01') || est(u, mesVisto + '-28') || {}).rol || '', dec(t.h50), dec(t.h100), dec(t.saldo), dec(t.usado)]); });
   } else {
     filas = [['Fecha', 'Empleado', 'Tipo', 'Cubrió a', 'Entrada', 'Salida', 'Horas 50%', 'Horas 100%', 'Franco ganado', 'Franco usado', 'Motivo']];
-    datos.registros.filter(r => r.fecha.startsWith(mesVisto)).sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach(r => {
+    datos.registros.filter(r => enPer(r.fecha, mesVisto)).sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach(r => {
       const c = calcular(r);
       const tipos = { turno: 'Turno propio', cobertura: 'Cobertura', retiro: 'Franco compensatorio', licencia: 'Licencia médica' + (r.hasta ? ' hasta ' + r.hasta.split('-').reverse().join('/') : '') };
       filas.push([r.fecha.split('-').reverse().join('/'), persona(r.persona).nombre, tipos[r.tipo], r.cubre ? persona(r.cubre).nombre : '', r.entrada || '', r.salida || '', dec(c.h50), dec(c.h100), dec(c.saldo), dec(c.usado), r.motivo || '']);
@@ -580,6 +702,8 @@ document.addEventListener('submit', e => {
   const f = e.target, d = Object.fromEntries(new FormData(f));
   if (f.id === 'f-login') {
     const usuario = d.usuario.trim().toLowerCase();
+    try { localStorage.setItem('usuario', usuario); } catch (e) {}
+    libre = true;
     if (NUBE) return auth.signInWithEmailAndPassword(correo(usuario), d.clave).then(() => { if (d.clave === '123456') alert('Estás usando la contraseña inicial. Te recomendamos cambiarla en "Mi contraseña".'); }).catch(() => aviso('No se pudo ingresar. Revisá usuario, contraseña y conexión.'));
     return aviso('Sin conexión con la base de datos: no se puede ingresar. Revisá internet y volvé a abrir la app.');
   }
@@ -589,7 +713,7 @@ document.addEventListener('submit', e => {
   }
   if (f.id === 'f-horario') {
     const fecha = d.fecha, t = +d.turno, id = yo.id + '_' + fecha;
-    if (cerrado(yo.id, fecha.slice(0, 7))) return aviso('Ese mes está cerrado');
+    if (cerrado(yo.id, periodo(fecha))) return aviso('Ese mes está cerrado');
     if (enLicencia(yo, fecha)) return aviso('Ese día estás con licencia médica');
     if (turnoSinCambios(yo, fecha) === 'F' && d.motivo === 'normal') return aviso('Ese día estás de franco: elegí extras, cambio o vacaciones');
     const otro = persona(yo.id === 't5-0' ? 't6-0' : 't5-0'), per = persona('t6-0');
@@ -604,11 +728,11 @@ document.addEventListener('submit', e => {
     if (d.motivo === 'extras') agregar('registros', { persona: yo.id, fecha, tipo: 'cobertura', horario: id, turno: t, entrada: hh(t), salida: hh(t + 6), motivo: 'Guardia en extras' });
     aviso('Horario guardado');
   } else if (f.id === 'f-carga') {
-    const r = leerCarga(), mes = r.fecha.slice(0, 7);
+    const r = leerCarga(), mes = periodo(r.fecha);
     if (cerrado(yo.id, mes)) return aviso('Ese mes está cerrado');
     if (r.tipo === 'licencia') {
       if (r.hasta < r.fecha) return aviso('La fecha "Hasta" es anterior a la de inicio');
-      if (cerrado(yo.id, r.hasta.slice(0, 7))) return aviso('Ese mes está cerrado');
+      if (cerrado(yo.id, periodo(r.hasta))) return aviso('Ese mes está cerrado');
       const mios = datos.registros.filter(x => x.persona === yo.id);
       if (mios.some(x => x.tipo === 'licencia' && x.fecha <= r.hasta && x.hasta >= r.fecha)) return aviso('Ya tenés licencia cargada en esos días');
       if (mios.some(x => (x.tipo === 'turno' || x.tipo === 'cobertura') && x.fecha >= r.fecha && x.fecha <= r.hasta)) return aviso('Tenés horas extras cargadas en esos días');
@@ -657,7 +781,7 @@ document.addEventListener('submit', e => {
   } else return;
   render();
 });
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if ('ver' in d) { const i = b.previousElementSibling, ver = i.type === 'password'; i.type = ver ? 'text' : 'password'; b.textContent = ver ? '🙈' : '👁'; b.setAttribute('aria-label', ver ? 'Ocultar contraseña' : 'Mostrar contraseña'); return; }
@@ -665,21 +789,24 @@ document.addEventListener('click', e => {
   if (d.usar) { const f = $('#f-login').elements; f.usuario.value = d.usar; f.clave.focus(); return; }
   if (d.mas) { ponerHora('sa', (+campo('turno').value + 6) * 60 + +d.mas); return actualizarCarga(); }
   if ('whatsapp' in d) return whatsapp();
-  if (d.cambio) { if (!confirm('¿Borrar este cambio?')) return; quitar('cambios', d.cambio); return render(); }
-  if (d.movBorrar) { if (!confirm('¿Borrar este movimiento de personal?')) return; quitar('movimientos', d.movBorrar); return render(); }
+  if (d.cambio) { if (!await preguntar('¿Borrar este cambio?')) return; quitar('cambios', d.cambio); return render(); }
+  if (d.movBorrar) { if (!await preguntar('¿Borrar este movimiento de personal?')) return; quitar('movimientos', d.movBorrar); return render(); }
   if ('instalar' in d) { instalador.prompt(); instalador = null; }
+  else if ('bio' in d) return activarBio();
+  else if ('desbloquear' in d) return desbloquear();
   else if ('salir' in d) { if (NUBE) return auth.signOut(); recordar(null); yo = null; }
   else if (d.vista) { vista = d.vista; window.scrollTo(0, 0); }
   else if (d.mes) { const [a, m] = mesVisto.split('-').map(Number); const n = new Date(Date.UTC(a, m - 1 + +d.mes, 1)).toISOString().slice(0, 7); if (n >= '2026-12') mesVisto = n; }
   else if ('cierre' in d) {
     const id = yo.id + '_' + mesVisto;
-    if (cerrado(yo.id, mesVisto)) { if (!confirm('¿Reabrir este mes?')) return; quitar('cierres', id); }
-    else { if (!confirm('¿Cerrar ' + nombreMes(mesVisto) + '?')) return; agregar('cierres', { id }); pdfMes(mesVisto); }
+    if (cerrado(yo.id, mesVisto)) { if (!await preguntar('¿Reabrir este mes?')) return; quitar('cierres', id); }
+    else { if (!await preguntar('¿Cerrar ' + nombreMes(mesVisto) + '?')) return; agregar('cierres', { id }); pdfMes(mesVisto); }
   }
-  else if (d.borrar) { if (!confirm('¿Borrar este registro?')) return; quitar('registros', d.borrar); }
-  else if (d.vac) { if (!confirm('¿Borrar estas vacaciones?')) return; quitar('vacaciones', d.vac); }
+  else if (d.borrar) { if (!await preguntar('¿Borrar este registro?')) return; quitar('registros', d.borrar); }
+  else if (d.vac) { if (!await preguntar('¿Borrar estas vacaciones?')) return; quitar('vacaciones', d.vac); }
   else if (d.editar) editar(d.editar);
   else if ('mio' in d) soloMio = !soloMio;
+  else if ('historial' in d) return historial();
   else if ('pdf' in d) return pdfMes(mesVisto);
   else if ('imprimir' in d) return window.print();
   else if (d.excel) return excel(d.excel);
