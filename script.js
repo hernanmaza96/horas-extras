@@ -517,7 +517,7 @@ async function desbloquear() {
   } catch (e) { aviso('No se pudo desbloquear'); }
 }
 /* ---------- actualización de la app ---------- */
-const VERSION = '25';
+const VERSION = '26';
 let registroSW = null;
 let recargandoPorUpdate = false;
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
@@ -702,34 +702,124 @@ function whatsapp() {
   window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
 }
 function pdfMes(mes) {
-  const rango = rangoPersonal(yo.id, mes), t = totales(yo.id, mes, rango), dia = x => x.split('-').reverse().join('/');
-  const lineas = ['COOPERATIVA - GUARDIA DE RECLAMOS', `Horas extras de ${yo.nombre} - ${nombreMes(mes)} (${dia(rango.desde)} al ${dia(rango.hasta)})`, '', ['Fecha', 'Detalle', '50%', '100%']];
-  datos.registros.filter(r => r.persona === yo.id && dentroRango(r.fecha, rango)).sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach(r => {
-    const c = calcular(r);
-    const que = r.tipo === 'licencia' ? 'Licencia médica hasta ' + dia(r.hasta || r.fecha) : r.tipo === 'retiro' ? 'Franco compensatorio: ' + fmt(c.usado) : `${r.entrada || ''} a ${r.salida || ''}${r.cubre ? ', cubrió a ' + persona(r.cubre).nombre : ''}`;
-    lineas.push([dia(r.fecha), que, fmt(c.h50), fmt(c.h100)]);
-    if (r.motivo) (`Motivo: ${r.motivo}`.match(/.{1,70}/g) || []).forEach(m => lineas.push(['', m]));
-  });
-  lineas.push(['', 'TOTAL', fmt(t.h50), fmt(t.h100)], '', `Franco ganado: ${fmt(t.saldo)}    Franco usado: ${fmt(t.usado)}`, '', '', '', '______________________                    ______________________', 'Firma del empleado                                  Firma del encargado');
-  descargarPDF(crearPDF(lineas), `horas-${mes}.pdf`);
+  const rango = rangoPersonal(yo.id, mes), t = totales(yo.id, mes, rango);
+  const dia = x => x.split('-').reverse().join('/');
+  const filas = datos.registros
+    .filter(r => r.persona === yo.id && dentroRango(r.fecha, rango))
+    .sort((a, b) => a.fecha.localeCompare(b.fecha))
+    .map(r => {
+      const c = calcular(r);
+      const detalle = r.tipo === 'licencia'
+        ? 'Licencia médica hasta ' + dia(r.hasta || r.fecha)
+        : r.tipo === 'retiro'
+          ? 'Franco compensatorio (' + fmt(c.usado) + ')'
+          : `${r.entrada || ''} a ${r.salida || ''}${r.cubre ? ', cubrió a ' + persona(r.cubre).nombre : ''}`;
+      return { fecha: dia(r.fecha), detalle: detalle + (r.motivo ? ' · Motivo: ' + r.motivo : ''), h50: fmt(c.h50), h100: fmt(c.h100) };
+    });
+  const informe = {
+    empleado: yo.nombre,
+    mes: nombreMes(mes),
+    periodo: `${dia(rango.desde)} al ${dia(rango.hasta)}`,
+    filas,
+    total50: fmt(t.h50),
+    total100: fmt(t.h100),
+    francoGanado: fmt(t.saldo),
+    francoUsado: fmt(t.usado)
+  };
+  descargarPDF(crearPDF(informe), `horas-${mes}.pdf`);
 }
-function crearPDF(lineas) {
+function crearPDF(informe) {
   const paginas = [];
-  for (let i = 0; i < lineas.length; i += 46) paginas.push(lineas.slice(i, i + 46));
-  const txt = x => String(x).replace(/[^\x20-\xff]/g, '?').replace(/[\\()]/g, '\\$&');
-  const obj = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${paginas.length}/Kids[${paginas.map((p, i) => `${4 + i * 2} 0 R`).join(' ')}]>>`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>'];
-  paginas.forEach((p, i) => {
-    const c = p.map((l, k) => {
-      const y = 800 - k * 16, celdas = Array.isArray(l) ? l : [l];
-      return celdas.map((t, j) => `BT /F1 10 Tf ${[50, 125, 440, 500][j]} ${y} Td (${txt(t)}) Tj ET`).join(' ') + (Array.isArray(l) ? ` 0.3 w 50 ${y - 4} m 545 ${y - 4} l S` : '');
-    }).join('\n');
-    obj.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>`, `<</Length ${c.length}>>stream\n${c}\nendstream`);
+  let pagina = [], y = 0;
+  const margen = 42;
+  const wrap = (valor, max) => {
+    const palabras = String(valor ?? '').split(/\s+/), lineas = [];
+    let linea = '';
+    palabras.forEach(p => {
+      const prueba = linea ? linea + ' ' + p : p;
+      if (prueba.length > max && linea) { lineas.push(linea); linea = p; }
+      else linea = prueba;
+    });
+    if (linea || !lineas.length) lineas.push(linea);
+    return lineas;
+  };
+  const nuevaPagina = () => {
+    if (pagina.length) paginas.push(pagina);
+    pagina = [];
+    // Encabezado editorial, repetido en cada página.
+    pagina.push('0.06 0.15 0.24 rg 0 690 595 152 re f');
+    pagina.push('0.13 0.67 0.65 rg 42 682 5 8 re f');
+    pagina.push(textoPDF('COOPERATIVA · GUARDIA DE RECLAMOS', 56, 796, 9, '1 1 1', true));
+    pagina.push(textoPDF('REPORTE DE HORAS', 42, 754, 22, '1 1 1', true));
+    pagina.push(textoPDF(informe.mes.toUpperCase(), 42, 729, 12, '0.55 0.88 0.84', true));
+    pagina.push(textoPDF(informe.empleado, 42, 660, 14, '0.08 0.17 0.25', true));
+    pagina.push(textoPDF('Período: ' + informe.periodo, 42, 640, 9, '0.35 0.42 0.49'));
+    // Resumen de totales.
+    const cards = [
+      { x: 42, label: 'HORAS AL 50%', value: informe.total50, color: '0.90 0.95 0.98' },
+      { x: 217, label: 'HORAS AL 100%', value: informe.total100, color: '0.88 0.95 0.93' },
+      { x: 392, label: 'FRANCO NETO', value: informe.francoGanado, color: '0.96 0.94 0.88' }
+    ];
+    cards.forEach(c => {
+      pagina.push(`${c.color} rg ${c.x} 574 161 48 re f`);
+      pagina.push(textoPDF(c.label, c.x + 10, 605, 7, '0.31 0.39 0.46', true));
+      pagina.push(textoPDF(c.value, c.x + 10, 585, 14, '0.08 0.17 0.25', true));
+    });
+    pagina.push(textoPDF('Franco utilizado: ' + informe.francoUsado, 42, 558, 8, '0.35 0.42 0.49'));
+    // Cabecera de tabla.
+    pagina.push('0.08 0.23 0.34 rg 42 523 511 25 re f');
+    pagina.push(textoPDF('FECHA', 52, 532, 8, '1 1 1', true));
+    pagina.push(textoPDF('DETALLE', 122, 532, 8, '1 1 1', true));
+    pagina.push(textoPDF('50%', 445, 532, 8, '1 1 1', true));
+    pagina.push(textoPDF('100%', 500, 532, 8, '1 1 1', true));
+    y = 523;
+  };
+  nuevaPagina();
+  if (!informe.filas.length) {
+    pagina.push(textoPDF('No hay registros cargados para este período.', 52, 500, 10, '0.40 0.47 0.53'));
+    y = 478;
+  }
+  informe.filas.forEach((fila, idx) => {
+    const detalle = wrap(fila.detalle, 53);
+    const alto = Math.max(27, detalle.length * 11 + 14);
+    if (y - alto < 95) { nuevaPagina(); }
+    const top = y, bottom = y - alto;
+    pagina.push(`${idx % 2 ? '0.95 0.97 0.98' : '0.91 0.95 0.96'} rg 42 ${bottom} 511 ${alto} re f`);
+    pagina.push(`0.82 0.87 0.89 RG 0.45 w 42 ${bottom} m 553 ${bottom} l S`);
+    pagina.push(textoPDF(fila.fecha, 52, top - 18, 8, '0.12 0.22 0.30', true));
+    detalle.forEach((linea, j) => pagina.push(textoPDF(linea, 122, top - 16 - j * 11, 8, '0.20 0.28 0.35')));
+    pagina.push(textoPDF(fila.h50, 445, top - 18, 8, '0.12 0.39 0.43', true));
+    pagina.push(textoPDF(fila.h100, 500, top - 18, 8, '0.12 0.39 0.43', true));
+    y = bottom;
+  });
+  // Fila de totales al final de la tabla, sin sección de firmas.
+  if (y - 32 < 75) nuevaPagina();
+  pagina.push('0.08 0.23 0.34 rg 42 ' + (y - 32) + ' 511 32 re f');
+  pagina.push(textoPDF('TOTALES DEL PERÍODO', 52, y - 20, 8, '1 1 1', true));
+  pagina.push(textoPDF(informe.total50, 445, y - 20, 8, '1 1 1', true));
+  pagina.push(textoPDF(informe.total100, 500, y - 20, 8, '1 1 1', true));
+  paginas.push(pagina);
+
+  const objetos = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    `<</Type/Pages/Count ${paginas.length}/Kids[${paginas.map((_, i) => `${5 + i * 2} 0 R`).join(' ')}]>>`,
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>',
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>'
+  ];
+  paginas.forEach((comandos, i) => {
+    const contenido = comandos.join('\n');
+    objetos.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ${6 + i * 2} 0 R>>`);
+    objetos.push(`<</Length ${contenido.length}>>stream\n${contenido}\nendstream`);
   });
   let pdf = '%PDF-1.4\n';
-  const pos = obj.map((o, i) => { const p = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return p; });
-  const x = pdf.length;
-  pdf += `xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${obj.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+  const posiciones = objetos.map((o, i) => { const pos = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return pos; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objetos.length + 1}\n0000000000 65535 f \n${posiciones.map(pos => String(pos).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${objetos.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
   return Uint8Array.from(pdf, ch => ch.charCodeAt(0));
+}
+function textoPDF(valor, x, y, size, color = '0 0 0', negrita = false) {
+  const texto = String(valor).replace(/[^\x20-\xff]/g, '?').replace(/[\\()]/g, '\\$&');
+  return `${color} rg BT /${negrita ? 'F2' : 'F1'} ${size} Tf ${x} ${y} Td (${texto}) Tj ET`;
 }
 function descargarPDF(bytes, nombre, tipo = 'application/pdf') {
   const blob = new Blob([bytes], { type: tipo });
