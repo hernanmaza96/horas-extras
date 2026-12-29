@@ -69,10 +69,11 @@ function est(u, f) {
   return e;
 }
 const activos = (f = hoyISO()) => todas().filter(u => est(u, f));
-// El período cierra el 20: del 21 en adelante cuenta para el mes siguiente
-function periodo(f) { const [a, m, d] = f.split('-').map(Number); return new Date(Date.UTC(a, m - 1 + (d > 20 ? 1 : 0), 1)).toISOString().slice(0, 7); }
+// Cada período lleva el nombre del mes en que empieza (ej.: diciembre = 11/12 al 20/01)
+const corte = m => m === 6 || m === 12 ? 10 : m === 2 ? 19 : 20; // día en que cierra, según el mes calendario
+function periodo(f) { const [a, m, d] = f.split('-').map(Number); return new Date(Date.UTC(a, m - 1 + (d > corte(m) ? 0 : -1), 1)).toISOString().slice(0, 7); }
 const enPer = (f, mes) => periodo(f).startsWith(mes);
-const rangoPeriodo = mes => { const [a, m] = mes.split('-').map(Number); return `21/${String(m === 1 ? 12 : m - 1).padStart(2, '0')} al 20/${String(m).padStart(2, '0')}`; };
+const rangoPeriodo = mes => { const [a, m] = mes.split('-').map(Number), sig = m === 12 ? 1 : m + 1, dos = n => String(n).padStart(2, '0'); return `${corte(m) + 1}/${dos(m)} al ${corte(sig)}/${dos(sig)}`; };
 const delMes = mes => todas().filter(u => datos.registros.some(r => r.persona === u.id && enPer(r.fecha, mes)) || Array.from({ length: 31 }, (_, i) => `${mes}-${String(i + 1).padStart(2, '0')}`).some(f => est(u, f)));
 const correo = usuario => usuario + '@guardia.local';
 const datos = { registros: [], vacaciones: [], cierres: [], movimientos: [], cambios: [], horarios: [], claves: {} };
@@ -247,7 +248,7 @@ function feriados(a) {
 }
 const esFeriado = f => feriados(+f.slice(0, 4)).has(f);
 const nombreMes = m => { const s = new Date(m + '-15T12:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }); return s[0].toUpperCase() + s.slice(1); };
-const mesActual = () => periodo(hoyISO()) < '2026-12' ? '2026-12' : periodo(hoyISO());
+const mesActual = () => periodo(hoyISO()) < '2026-11' ? '2026-11' : periodo(hoyISO());
 const selectorMes = () => {
   const [a, m] = mesVisto.split('-').map(Number);
   return `<div class="mes-nav no-print"><button class="btn linea chico" data-mes="-1" aria-label="Mes anterior">‹</button>
@@ -311,7 +312,7 @@ const vistas = {
       <p class="muted">Próxima guardia: ${(() => { for (let i = 1; i < 40; i++) { const d = iso(num(f) + i), x = turno(yo, d); if (typeof x === 'number') return `${fechaCorta(d)}, ${textoTurno(x)}`; } return 'sin datos'; })()}</p>
       <p class="muted">Próximo franco: ${franco ? fechaCorta(franco) : 'sin datos'}</p></section>
     <div class="medidor"><div><b>${fmt(m.h50)}</b><span>al 50% este mes</span></div><div><b>${fmt(m.h100)}</b><span>al 100% este mes</span></div><div><b>${fmt(s.saldo - s.usado)}</b><span>saldo franco</span></div></div>
-    ${+f.slice(8) >= 15 && +f.slice(8) <= 20 && !cerrado(yo.id, periodo(f)) ? '<p class="previo">El 20 cierran las horas extras: revisá las tuyas y cerrá el período en “Mi mes”.</p>' : ''}
+    ${+f.slice(8) >= corte(+f.slice(5, 7)) - 5 && +f.slice(8) <= corte(+f.slice(5, 7)) && !cerrado(yo.id, periodo(f)) ? `<p class="previo">El ${corte(+f.slice(5, 7))} cierran las horas extras: revisá las tuyas y cerrá el período en “Mi mes”.</p>` : ''}
     <h3>Pronóstico de 7 días</h3><div id="clima"></div>
     <h3>Próximos días</h3><div class="lista">${[1, 2, 3, 4, 5, 6, 7].map(i => iso(num(f) + i)).map(d => `<div class="item"><span>${fechaCorta(d)}</span><strong>${textoTurno(turno(yo, d))}</strong></div>`).join('')}</div>
     ${instalador ? '<p style="margin-top:16px"><button class="btn ancho" data-instalar>Instalar en el celular</button></p>' : ''}
@@ -490,7 +491,7 @@ async function desbloquear() {
   } catch (e) { aviso('No se pudo desbloquear'); }
 }
 /* ---------- versión nueva ---------- */
-const VERSION = '19';
+const VERSION = '21';
 async function buscarVersion() {
   try {
     const v = (await (await fetch('version.json', { cache: 'no-store' })).json()).version;
@@ -795,8 +796,8 @@ document.addEventListener('click', async e => {
   else if ('bio' in d) return activarBio();
   else if ('desbloquear' in d) return desbloquear();
   else if ('salir' in d) { if (NUBE) return auth.signOut(); recordar(null); yo = null; }
-  else if (d.vista) { vista = d.vista; window.scrollTo(0, 0); }
-  else if (d.mes) { const [a, m] = mesVisto.split('-').map(Number); const n = new Date(Date.UTC(a, m - 1 + +d.mes, 1)).toISOString().slice(0, 7); if (n >= '2026-12') mesVisto = n; }
+  else if (d.vista) { vista = d.vista; if (vista === 'planilla') mesVisto = hoyISO() < '2026-12-01' ? '2026-12' : hoyISO().slice(0, 7); else if (vista === 'mes') mesVisto = mesActual(); window.scrollTo(0, 0); }
+  else if (d.mes) { const [a, m] = mesVisto.split('-').map(Number); const n = new Date(Date.UTC(a, m - 1 + +d.mes, 1)).toISOString().slice(0, 7); if (n >= '2026-11') mesVisto = n; }
   else if ('cierre' in d) {
     const id = yo.id + '_' + mesVisto;
     if (cerrado(yo.id, mesVisto)) { if (!await preguntar('¿Reabrir este mes?')) return; quitar('cierres', id); }
@@ -821,7 +822,7 @@ document.addEventListener('change', e => {
   if (e.target.closest('#f-mov')) actualizarMov();
   if (e.target.id === 'sel-mes' || e.target.id === 'sel-anio') {
     const n = $('#sel-anio').value + '-' + $('#sel-mes').value;
-    mesVisto = n < '2026-12' ? '2026-12' : n; render();
+    mesVisto = n < '2026-11' ? '2026-11' : n; render();
   }
 });
 /* Claro u oscuro según el teléfono */
