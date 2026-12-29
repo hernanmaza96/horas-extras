@@ -22,13 +22,13 @@ const CUADRILLAS = [
   { id: 't3', zona: 'tel', p: 34, nf: 5, ancla: '2026-12-05', turnos: [6, 0, 18, 12], gente: ['Marcone P.'] },
   { id: 't4', zona: 'tel', p: 34, nf: 5, ancla: '2026-12-06', turnos: [0, 18, 12, 6], gente: ['Cardoso L.'] },
   { id: 't5', zona: 'tel', p: 34, nf: 5, ancla: '2026-12-07', turnos: [0, 18, 12, 6], gente: ['Eizaguirre C.'], manual: true, comodin: true },
-  { id: 't6', zona: 'tel', p: 34, nf: 5, ancla: '2026-12-09', turnos: [6, 18], gente: ['Pereyra E.'], manual: true },
+  { id: 't6', zona: 'tel', p: 34, nf: 5, ancla: '2026-12-08', turnos: [6, 18], gente: ['Pereyra E.'], manual: true, fijos: { '2026-12-02': false, '2026-12-03': true } },
   { id: 'v', zona: 'vacaciones', gente: ['Cardoso J.'] }
 ];
 const cuadrilla = id => CUADRILLAS.find(c => c.id === id);
 
 /* Franco: 7 veces el mismo día y después se adelanta uno (ciclo de 48 días) */
-const esFranco = (c, n) => { const r = ((n - num(c.ancla)) % (c.p || 48) + (c.p || 48)) % (c.p || 48); return r <= 7 * ((c.nf || 7) - 1) && r % 7 === 0; };
+const esFranco = (c, n) => { const fijo = c.fijos && c.fijos[iso(n)]; if (fijo !== undefined) return fijo; const r = ((n - num(c.ancla)) % (c.p || 48) + (c.p || 48)) % (c.p || 48); return r <= 7 * ((c.nf || 7) - 1) && r % 7 === 0; };
 
 const francosHasta = (c, n) => { const d = n - num(c.ancla), p = c.p || 48, k = c.nf || 7, q = Math.floor(d / p), r = d - p * q; return k * q + (r ? Math.min(Math.floor((r - 1) / 7) + 1, k) : 0); };
 
@@ -490,7 +490,7 @@ async function desbloquear() {
   } catch (e) { aviso('No se pudo desbloquear'); }
 }
 /* ---------- versión nueva ---------- */
-const VERSION = '18';
+const VERSION = '19';
 async function buscarVersion() {
   try {
     const v = (await (await fetch('version.json', { cache: 'no-store' })).json()).version;
