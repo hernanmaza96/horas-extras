@@ -40,5 +40,10 @@ service cloud.firestore {
       allow create: if equipo() && mio();
       allow delete: if equipo();
     }
+    match /periodos/{id} {
+      allow read: if equipo();
+      allow create, update: if equipo() && mio();
+      allow delete: if equipo() && resource.data.autor == request.auth.token.email;
+    }
   }
 }

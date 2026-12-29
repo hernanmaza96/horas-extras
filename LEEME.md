@@ -39,3 +39,9 @@
 ## Importante
 - Sin Firebase, la clave inicial es 1234 y los datos quedan en cada celular.
 - Si el repositorio es público, los nombres del equipo quedan a la vista.
+
+\n## Cambios de esta versión (24)
+- El cálculo anual queda plegado y se abre desde "Ver cálculo anual".
+- En "Mi mes", debajo del botón de WhatsApp, se pueden editar y guardar las fechas Desde/Hasta del período de horas.
+- Los totales, registros compartidos por WhatsApp y PDF de Mi mes respetan el período personalizado.
+- Los períodos se guardan por usuario y mes. Si usás Firebase, publicá también las nuevas reglas de `firestore.rules` para habilitar la colección `periodos`.

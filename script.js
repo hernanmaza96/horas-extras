@@ -74,9 +74,20 @@ const corte = m => m === 6 || m === 12 ? 10 : m === 2 ? 19 : 20; // día en que 
 function periodo(f) { const [a, m, d] = f.split('-').map(Number); return new Date(Date.UTC(a, m - 1 + (d > corte(m) ? 0 : -1), 1)).toISOString().slice(0, 7); }
 const enPer = (f, mes) => periodo(f).startsWith(mes);
 const rangoPeriodo = mes => { const [a, m] = mes.split('-').map(Number), sig = m === 12 ? 1 : m + 1, dos = n => String(n).padStart(2, '0'); return `${corte(m) + 1}/${dos(m)} al ${corte(sig)}/${dos(sig)}`; };
+const rangoBase = mes => {
+  const [a, m] = mes.split('-').map(Number);
+  const inicio = new Date(Date.UTC(a, m - 1, corte(m) + 1));
+  const fin = new Date(Date.UTC(a, m, corte(m === 12 ? 1 : m + 1)));
+  return { desde: inicio.toISOString().slice(0, 10), hasta: fin.toISOString().slice(0, 10) };
+};
+const rangoPersonal = (id, mes) => {
+  const guardado = datos.periodos.find(x => x.persona === id && x.mes === mes);
+  return guardado ? { desde: guardado.desde, hasta: guardado.hasta } : rangoBase(mes);
+};
+const dentroRango = (fecha, rango) => fecha >= rango.desde && fecha <= rango.hasta;
 const delMes = mes => todas().filter(u => datos.registros.some(r => r.persona === u.id && enPer(r.fecha, mes)) || Array.from({ length: 31 }, (_, i) => `${mes}-${String(i + 1).padStart(2, '0')}`).some(f => est(u, f)));
 const correo = usuario => usuario + '@guardia.local';
-const datos = { registros: [], vacaciones: [], cierres: [], movimientos: [], cambios: [], horarios: [], claves: {} };
+const datos = { registros: [], vacaciones: [], cierres: [], movimientos: [], cambios: [], horarios: [], periodos: [], claves: {} };
 let db = null, auth = null, escuchas = [];
 if (NUBE) {
   firebase.initializeApp(window.FIREBASE_CONFIG);
@@ -117,7 +128,7 @@ function escuchar() {
   }, () => aviso('Sin permiso para leer los datos'));
   const reg = db.collection('registros');
   escuchas = [oir('registros-mios', 'registros', reg.where('autor', '==', auth.currentUser.email)), oir('registros-lic', 'registros', reg.where('tipo', '==', 'licencia')),
-    ...['vacaciones', 'cierres', 'movimientos', 'cambios', 'horarios'].map(c => oir(c, c, db.collection(c)))];
+    ...['vacaciones', 'cierres', 'movimientos', 'cambios', 'horarios', 'periodos'].map(c => oir(c, c, db.collection(c)))];
 }
 const cerrado = (id, mes) => datos.cierres.some(c => c.id === id + '_' + mes);
 
@@ -175,11 +186,25 @@ function calcular(r) {
   res.h100 = Math.min(extra, redondear(noche)); res.h50 = extra - res.h100;
   return res;
 }
-function totales(id, mes) {
+function totales(id, mes, rango = null) {
   const s = { h50: 0, h100: 0, saldo: 0, usado: 0 };
-  datos.registros.filter(r => r.persona === id && (!mes || enPer(r.fecha, mes)))
+  datos.registros.filter(r => r.persona === id && (rango ? dentroRango(r.fecha, rango) : (!mes || enPer(r.fecha, mes))))
     .forEach(r => { const c = calcular(r); for (const k in s) s[k] += c[k]; });
   return s;
+}
+function guardarPeriodo() {
+  const f = $('#f-periodo');
+  if (!f) return;
+  const desde = f.elements.desde.value, hasta = f.elements.hasta.value;
+  if (!desde || !hasta || desde > hasta) return aviso('Revisá las fechas: el inicio debe ser anterior al final.');
+  const id = yo.id + '_' + mesVisto;
+  const doc = { id, persona: yo.id, mes: mesVisto, desde, hasta };
+  datos.periodos = datos.periodos.filter(x => x.id !== id);
+  datos.periodos.push(doc);
+  if (NUBE) db.collection('periodos').doc(id).set({ ...doc, autor: auth.currentUser.email }).catch(fallo);
+  else guardarLocal();
+  aviso('Período actualizado');
+  render();
 }
 const fmt = h => String(h).replace('.', ',') + ' h';
 
@@ -349,12 +374,13 @@ const vistas = {
       return `<div class="${clase(x)}${f === hoyISO() ? ' es-hoy' : ''}"><b class="${esFeriado(f) ? 'feriado' : ''}">${i + 1}</b><span>${typeof x === 'number' ? x + '-' + (x + 6) : x === null ? '' : corto(x)}</span>${con ? '<i title="Con horas cargadas"></i>' : ''}</div>`;
     });
     const calendario = `<div class="calendario">${['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'].map(d => `<em>${d}</em>`).join('')}${'<span></span>'.repeat(hueco)}${celdas.join('')}</div><p class="muted">El punto marca días con horas cargadas; el número rojo, feriado.</p>`;
-    const t = totales(yo.id, mesVisto), c = cerrado(yo.id, mesVisto);
-    const l = datos.registros.filter(r => r.persona === yo.id && enPer(r.fecha, mesVisto)).sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const rangoHoras = rangoPersonal(yo.id, mesVisto);
+    const t = totales(yo.id, mesVisto, rangoHoras), c = cerrado(yo.id, mesVisto);
+    const l = datos.registros.filter(r => r.persona === yo.id && dentroRango(r.fecha, rangoHoras)).sort((a, b) => b.fecha.localeCompare(a.fecha));
     return `<h2>Mi mes</h2>${selectorMes()}<div class="medidor"><div><b>${fmt(t.h50)}</b><span>al 50%</span></div><div><b>${fmt(t.h100)}</b><span>al 100%</span></div><div><b>${fmt(t.saldo)}</b><span>franco ganado</span></div></div>
-    <p style="margin-top:12px"><button class="btn linea ancho" data-whatsapp>Compartir por WhatsApp</button></p>
-    <p class="muted">Período: ${rangoPeriodo(mesVisto)}</p>
-    <h3>Año ${mesVisto.slice(0, 4)}</h3>${(() => { const a = totales(yo.id, mesVisto.slice(0, 4)), s = totales(yo.id); return `<div class="medidor"><div><b>${fmt(a.h50)}</b><span>al 50%</span></div><div><b>${fmt(a.h100)}</b><span>al 100%</span></div><div><b>${fmt(s.saldo - s.usado)}</b><span>saldo franco</span></div></div>`; })()}
+    <p style="margin-top:12px"><button class="btn-wa" data-whatsapp><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 2 17.7L.5 23.5l6-1.6A11.8 11.8 0 0 0 20.5 3.5ZM12 21a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.5.9.9-3.4-.2-.4A9.8 9.8 0 1 1 12 21Zm5.4-7.3c-.3-.2-1.7-.9-2-.9s-.5-.2-.7.2-.8.9-.9 1.1-.3.2-.6.1a8 8 0 0 1-2.4-1.5 9 9 0 0 1-1.7-2.1c-.2-.3 0-.5.1-.6l.5-.6c.2-.2.2-.4.3-.5.1-.2 0-.4 0-.6s-.7-1.7-1-2.3c-.2-.5-.5-.4-.7-.4h-.6c-.2 0-.6.1-.9.4s-1.2 1.2-1.2 2.8 1.2 3.2 1.4 3.4a11 11 0 0 0 4.3 3.8c.6.3 1.1.5 1.5.6.6.2 1.2.2 1.6.1.5-.1 1.7-.7 2-1.4.2-.7.2-1.3.2-1.4s-.2-.2-.5-.4Z"/></svg><span>Compartir resumen por WhatsApp</span></button></p>
+    <section class="periodo-bloque"><div class="periodo-cabecera"><span>Período de horas</span><strong>${fechaCorta(rangoHoras.desde)} – ${fechaCorta(rangoHoras.hasta)}</strong></div><form id="f-periodo" class="periodo-form"><label>Desde<input type="date" name="desde" value="${rangoHoras.desde}" required></label><label>Hasta<input type="date" name="hasta" value="${rangoHoras.hasta}" required></label><button class="btn periodo-guardar" type="button" data-guardar-periodo>Guardar período</button></form><p class="muted">Modificá las fechas para ajustar qué registros se incluyen en el resumen.</p></section>
+    <details class="solapa-anual"><summary><span>Ver cálculo anual ${mesVisto.slice(0, 4)}</span><i>⌄</i></summary>${(() => { const a = totales(yo.id, mesVisto.slice(0, 4)), s = totales(yo.id); return `<div class="medidor"><div><b>${fmt(a.h50)}</b><span>al 50%</span></div><div><b>${fmt(a.h100)}</b><span>al 100%</span></div><div><b>${fmt(s.saldo - s.usado)}</b><span>saldo franco</span></div></div>`; })()}</details>
     <h3>Calendario</h3>${leyenda()}${calendario}
     <h3>Registros</h3><div class="lista">${l.map(filaRegistro).join('') || '<div class="vacio">No hay registros este mes. Cargá el primero desde "Cargar".</div>'}</div>
     <p style="margin-top:14px"><button class="btn ${c ? 'linea' : ''}" data-cierre>${c ? 'Reabrir mes' : 'Cerrar mes'}</button>${c ? ' <button class="btn" data-pdf>Descargar PDF</button>' : ''} <button class="btn linea" data-historial>Descargar mi historial</button></p>
@@ -613,8 +639,8 @@ function actualizarMov() {
   document.querySelectorAll('[data-mov]').forEach(x => x.hidden = !x.dataset.mov.includes(tipo));
 }
 function whatsapp() {
-  const t = totales(yo.id, mesVisto), s = totales(yo.id);
-  const lineas = datos.registros.filter(r => r.persona === yo.id && enPer(r.fecha, mesVisto)).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(r => {
+  const rango = rangoPersonal(yo.id, mesVisto), t = totales(yo.id, mesVisto, rango), s = totales(yo.id);
+  const lineas = datos.registros.filter(r => r.persona === yo.id && dentroRango(r.fecha, rango)).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(r => {
     const c = calcular(r);
     const motivo = r.motivo ? `\nMotivo: ${r.motivo}` : '';
     const dia = x => `${x.slice(8)}/${x.slice(5, 7)}`;
@@ -624,9 +650,9 @@ function whatsapp() {
   window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
 }
 function pdfMes(mes) {
-  const t = totales(yo.id, mes), dia = x => x.split('-').reverse().join('/');
-  const lineas = ['COOPERATIVA - GUARDIA DE RECLAMOS', `Horas extras de ${yo.nombre} - ${nombreMes(mes)} (${rangoPeriodo(mes)})`, '', ['Fecha', 'Detalle', '50%', '100%']];
-  datos.registros.filter(r => r.persona === yo.id && enPer(r.fecha, mes)).sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach(r => {
+  const rango = rangoPersonal(yo.id, mes), t = totales(yo.id, mes, rango), dia = x => x.split('-').reverse().join('/');
+  const lineas = ['COOPERATIVA - GUARDIA DE RECLAMOS', `Horas extras de ${yo.nombre} - ${nombreMes(mes)} (${dia(rango.desde)} al ${dia(rango.hasta)})`, '', ['Fecha', 'Detalle', '50%', '100%']];
+  datos.registros.filter(r => r.persona === yo.id && dentroRango(r.fecha, rango)).sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach(r => {
     const c = calcular(r);
     const que = r.tipo === 'licencia' ? 'Licencia médica hasta ' + dia(r.hasta || r.fecha) : r.tipo === 'retiro' ? 'Franco compensatorio: ' + fmt(c.usado) : `${r.entrada || ''} a ${r.salida || ''}${r.cubre ? ', cubrió a ' + persona(r.cubre).nombre : ''}`;
     lineas.push([dia(r.fecha), que, fmt(c.h50), fmt(c.h100)]);
@@ -789,6 +815,7 @@ document.addEventListener('click', async e => {
   if (d.ingreso) { turnoIngreso = +d.ingreso; $('#horarios').innerHTML = selectorIngreso(); return; }
   if (d.usar) { const f = $('#f-login').elements; f.usuario.value = d.usar; f.clave.focus(); return; }
   if (d.mas) { ponerHora('sa', (+campo('turno').value + 6) * 60 + +d.mas); return actualizarCarga(); }
+  if ('guardarPeriodo' in d) return guardarPeriodo();
   if ('whatsapp' in d) return whatsapp();
   if (d.cambio) { if (!await preguntar('¿Borrar este cambio?')) return; quitar('cambios', d.cambio); return render(); }
   if (d.movBorrar) { if (!await preguntar('¿Borrar este movimiento de personal?')) return; quitar('movimientos', d.movBorrar); return render(); }

@@ -190,3 +190,121 @@ header{padding-top:max(14px,env(safe-area-inset-top))}
 .cartel img{width:52px;height:52px;border-radius:12px}
 .cartel p{margin:10px 0}.cartel .btn{width:100%;margin-top:8px}
 .nueva{position:fixed;left:12px;right:12px;bottom:calc(86px + env(safe-area-inset-bottom));background:var(--noche);color:#fff;border:1px solid var(--volt);border-radius:14px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;z-index:15}
+/* ---------- bloque de período modificable ---------- */
+.periodo-bloque{
+  margin-top:12px;
+  padding:12px 14px;
+  background:var(--papel);
+  border:1px solid var(--linea);
+  border-radius:14px;
+  box-shadow:var(--sombra);
+}
+.periodo-cabecera{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  margin-bottom:10px;
+}
+.periodo-cabecera span{
+  font-size:.82rem;
+  color:var(--suave);
+  text-transform:uppercase;
+  letter-spacing:.04em;
+  font-weight:600;
+}
+.periodo-cabecera strong{
+  font:700 1.05rem var(--titulo);
+  color:var(--tinta);
+}
+.periodo-bloque .mes-nav{margin-bottom:0}
+.mes-nav select{flex:1;min-width:0}
+
+/* ---------- solapa cálculo anual ---------- */
+.solapa-anual{
+  margin-top:18px;
+  background:var(--papel);
+  border:1px solid var(--linea);
+  border-radius:14px;
+  box-shadow:var(--sombra);
+  overflow:hidden;
+}
+.solapa-anual summary{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:14px 16px;
+  cursor:pointer;
+  list-style:none;
+  font-weight:600;
+  font-size:.95rem;
+  color:var(--tinta);
+}
+.solapa-anual summary::-webkit-details-marker{display:none}
+.solapa-anual summary span{
+  flex:1;
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.solapa-anual summary span::before{
+  content:"";
+  width:4px;
+  height:1.05em;
+  border-radius:2px;
+  background:var(--volt);
+  flex:none;
+}
+.solapa-anual summary i{
+  font-style:normal;
+  color:var(--suave);
+  transition:transform .2s ease;
+  font-size:.9rem;
+}
+.solapa-anual[open] summary i{transform:rotate(180deg)}
+.solapa-anual[open] summary{
+  border-bottom:1px solid var(--linea);
+  background:var(--suave2);
+}
+.solapa-anual .medidor{
+  margin:0;
+  border:0;
+  border-radius:0;
+  box-shadow:none;
+}
+
+/* ---------- botón WhatsApp elegante ---------- */
+.btn-wa{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:10px;
+  width:100%;
+  min-height:50px;
+  padding:12px 18px;
+  background:linear-gradient(135deg,#1fa855 0%,#128c7e 100%);
+  color:#fff;
+  border:0;
+  border-radius:14px;
+  font-weight:600;
+  font-size:.98rem;
+  letter-spacing:.01em;
+  cursor:pointer;
+  box-shadow:0 4px 14px rgba(18,140,126,.28);
+  transition:transform .15s ease, box-shadow .15s ease, filter .15s ease;
+}
+.btn-wa svg{width:21px;height:21px;flex:none;fill:currentColor}
+.btn-wa:hover{filter:brightness(1.05);box-shadow:0 6px 18px rgba(18,140,126,.36)}
+.btn-wa:active{transform:scale(.985)}
+:root[data-tema=oscuro] .btn-wa{
+  background:linear-gradient(135deg,#1e9e53 0%,#0f7a6e 100%);
+  box-shadow:0 4px 16px rgba(0,0,0,.35);
+}
+/* Ajustes del selector de período personalizado */
+.periodo-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.periodo-form label{margin:0;font-size:.86rem}
+.periodo-form input{margin-top:5px;min-width:0}
+.periodo-guardar{grid-column:1/-1;width:100%;background:var(--noche);color:#fff;border:1px solid var(--noche2);box-shadow:0 3px 10px rgba(15,36,54,.16)}
+.periodo-guardar:active{transform:translateY(1px)}
+@media(max-width:360px){.periodo-form{grid-template-columns:1fr}.periodo-guardar{grid-column:auto}}
