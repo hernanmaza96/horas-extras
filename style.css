@@ -327,3 +327,9 @@ header{padding-top:max(14px,env(safe-area-inset-top))}
   tr{break-inside:avoid;page-break-inside:avoid}
   *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
 }
+
+/* Acciones para descargar/imprimir la planilla completa */
+.acciones-planilla{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 24px}
+.btn-descargar-planilla{background:linear-gradient(135deg,#173b59,#167b78);color:#fff;border:0;box-shadow:0 4px 12px rgba(23,59,89,.2);font-weight:700}
+.btn-descargar-planilla:hover{filter:brightness(1.06);transform:translateY(-1px)}
+@media(max-width:520px){.acciones-planilla{flex-direction:column}.acciones-planilla .btn{width:100%}}

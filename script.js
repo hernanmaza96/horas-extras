@@ -419,7 +419,7 @@ const vistas = {
     const columnasPantalla = soloMio ? grupo.filter(c => c.id === mia) : grupo;
     return `<h2 class="no-print">Planilla${tel ? ' de telefonistas' : ' de oficiales y ayudantes'}</h2>${selectorMes()}<p class="no-print"><button class="btn linea chico" data-mio>${soloMio ? 'Ver todos los equipos' : 'Ver solo mi equipo'}</button></p>${leyenda()}<div class="solo-pantalla">${armarTabla(columnasPantalla)}</div>
     <section class="solo-impresion"><h1>Planilla mensual${tel ? ' de telefonistas' : ' de oficiales y ayudantes'}</h1><h2>${esc(nombreMes(mesVisto))}</h2>${armarTabla(grupo)}</section>
-    <p class="no-print" style="margin-top:12px"><button class="btn linea" data-imprimir>Imprimir o guardar PDF</button></p>`;
+    <div class="acciones-planilla no-print"><button class="btn btn-descargar-planilla" data-descargar-planilla>Descargar planilla completa (PDF)</button><button class="btn linea" data-imprimir>Imprimir planilla</button></div>`;
   },
   equipo() {
     const gente = activos(), filas = delMes(mesVisto).map(u => { const t = totales(u.id, mesVisto), s = totales(u.id); return `<tr><th>${esc(u.nombre)}</th><td>${fmt(t.h50)}</td><td>${fmt(t.h100)}</td><td>${fmt(t.saldo)}</td><td>${fmt(t.usado)}</td><td>${fmt(s.saldo - s.usado)}</td></tr>`; }).join('');
@@ -521,68 +521,94 @@ async function desbloquear() {
   } catch (e) { aviso('No se pudo desbloquear'); }
 }
 /* ---------- actualización de la app ---------- */
-const VERSION = '26';
+const VERSION = '28';
 let registroSW = null;
 let recargandoPorUpdate = false;
+let promesaCambioControlador = null;
+
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (recargandoPorUpdate) return;
     recargandoPorUpdate = true;
+    const avisoUpdate = $('.nueva');
+    if (avisoUpdate) avisoUpdate.remove();
     location.reload();
   });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
     .then(reg => { registroSW = reg; return reg.update(); })
     .catch(() => {});
 }
+
+function esperarEstado(worker, estados, limite = 20000) {
+  return new Promise(resolve => {
+    if (!worker || estados.includes(worker.state)) return resolve(worker && worker.state);
+    const fin = () => {
+      if (estados.includes(worker.state)) {
+        worker.removeEventListener('statechange', fin);
+        resolve(worker.state);
+      }
+    };
+    worker.addEventListener('statechange', fin);
+    setTimeout(() => { worker.removeEventListener('statechange', fin); resolve(worker.state); }, limite);
+  });
+}
+
 async function aplicarActualizacion(boton) {
+  const avisoUpdate = boton.closest('.nueva');
   boton.disabled = true;
-  boton.textContent = 'Actualizando…';
+  boton.textContent = 'Descargando actualización…';
+  let resolverCambio;
+  const cambioControlador = new Promise(resolve => {
+    resolverCambio = resolve;
+    navigator.serviceWorker.addEventListener('controllerchange', () => resolve('actualizado'), { once: true });
+    setTimeout(() => resolve('timeout'), 20000);
+  });
   try {
-    const reg = registroSW || (await navigator.serviceWorker.ready);
+    const reg = registroSW || await navigator.serviceWorker.ready;
+    registroSW = reg;
     await reg.update();
-    // El nuevo SW ejecuta skipWaiting al terminar de instalarse.
-    const inicio = Date.now();
-    while (Date.now() - inicio < 12000) {
-      if (reg.waiting) {
-        reg.waiting.postMessage({ tipo: 'ACTIVAR_ACTUALIZACION' });
-        break;
-      }
-      if (reg.installing) {
-        await new Promise(resolve => {
-          const sw = reg.installing;
-          const fin = () => { if (sw.state === 'installed' || sw.state === 'activated' || sw.state === 'redundant') { sw.removeEventListener('statechange', fin); resolve(); } };
-          sw.addEventListener('statechange', fin);
-          fin();
-          setTimeout(resolve, 2500);
-        });
-      } else {
-        await new Promise(resolve => setTimeout(resolve, 300));
-      }
-      if (reg.waiting) { reg.waiting.postMessage({ tipo: 'ACTIVAR_ACTUALIZACION' }); break; }
-      if (!reg.installing) break;
+
+    let worker = reg.installing;
+    if (worker) await esperarEstado(worker, ['installed', 'activated', 'redundant']);
+    if (reg.waiting) reg.waiting.postMessage({ tipo: 'ACTIVAR_ACTUALIZACION' });
+
+    const resultado = await cambioControlador;
+    if (resultado === 'actualizado') {
+      // El listener global recarga la página al cambiar el controlador.
+      return;
     }
-    // Si no hubo cambio de controlador (por ejemplo, el SW ya estaba actualizado),
-    // recargamos igualmente con una URL nueva para evitar una página retenida.
-    setTimeout(() => {
-      if (!recargandoPorUpdate) {
-        recargandoPorUpdate = true;
-        location.replace(location.pathname + '?app=' + VERSION + '&actualizada=' + Date.now());
-      }
-    }, 1800);
+
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const remota = r.ok ? String((await r.json()).version) : VERSION;
+    if (remota === VERSION) {
+      if (avisoUpdate) avisoUpdate.remove();
+      aviso('La aplicación ya está actualizada.');
+    } else {
+      boton.disabled = false;
+      boton.textContent = 'Reintentar actualización';
+      aviso('La nueva versión todavía no se pudo instalar. Revisá la conexión e intentá nuevamente.');
+    }
   } catch (e) {
     boton.disabled = false;
     boton.textContent = 'Reintentar actualización';
     aviso('No se pudo actualizar. Revisá tu conexión e intentá nuevamente.');
   }
 }
+
 async function buscarVersion() {
   try {
     const respuesta = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
     if (!respuesta.ok) return;
-    const v = String((await respuesta.json()).version);
-    if (v === VERSION || $('.nueva')) return;
-    const d = document.createElement('div'); d.className = 'nueva';
-    d.innerHTML = '<span>Hay una versión nueva</span><button class="btn chico" type="button">Actualizar</button>';
+    const remota = String((await respuesta.json()).version);
+    const existente = $('.nueva');
+    if (remota === VERSION) {
+      if (existente) existente.remove();
+      return;
+    }
+    if (existente) return;
+    const d = document.createElement('div');
+    d.className = 'nueva';
+    d.innerHTML = '<span>Hay una versión nueva disponible</span><button class="btn chico" type="button">Actualizar</button>';
     d.querySelector('button').onclick = function () { aplicarActualizacion(this); };
     document.body.appendChild(d);
   } catch (e) {}
@@ -982,7 +1008,7 @@ document.addEventListener('click', async e => {
   else if ('mio' in d) soloMio = !soloMio;
   else if ('historial' in d) return historial();
   else if ('pdf' in d) return pdfMes(mesVisto);
-  else if ('imprimir' in d) return window.print();
+  else if ('imprimir' in d || 'descargarPlanilla' in d) { window.print(); return; }
   else if (d.excel) return excel(d.excel);
   else return;
   render();
@@ -1004,7 +1030,7 @@ const ponerTema = () => { document.documentElement.dataset.tema = temaTelefono.m
 ponerTema();
 if (temaTelefono.addEventListener) temaTelefono.addEventListener('change', ponerTema);
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalador = e; if (yo && vista === 'inicio') render(); });
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+
 /* Sesión guardada en este celular (con Firebase la guarda el propio servicio) */
 let anterior = null;
 if (false) try { anterior = todas().find(u => u.id === localStorage.getItem(SESION)); } catch (e) { /* sin almacenamiento */ }

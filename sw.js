@@ -1,20 +1,43 @@
-/* Guardia Reclamos: actualización inmediata y limpieza de cachés anteriores */
-const CACHE = 'guardia-27';
-const ARCHIVOS = ['./', 'index.html', 'style.css', 'script.js', 'firebase-config.js', 'manifest.json', 'icon-192.png', 'version.json'];
-self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())));
-self.addEventListener('message', e => {
-  if (e.data && e.data.tipo === 'ACTIVAR_ACTUALIZACION') self.skipWaiting();
+/* Guardia Reclamos: instalación y activación confiable */
+const CACHE = 'guardia-28';
+const ARCHIVOS = ['./', 'index.html', 'style.css', 'script.js', 'firebase-config.js', 'manifest.json'];
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(ARCHIVOS);
+    await self.skipWaiting();
+  })());
 });
-self.addEventListener('activate', e => e.waitUntil((async () => {
-  const keys = await caches.keys();
-  await Promise.all(keys.filter(k => k.startsWith('guardia-') && k !== CACHE).map(k => caches.delete(k)));
-  await self.clients.claim();
-})()));
-self.addEventListener('fetch', e => {
-  const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || (u.origin !== location.origin && u.hostname !== 'www.gstatic.com')) return;
-  e.respondWith(fetch(e.request).then(r => {
-    if (r.ok && e.request.method === 'GET') { const copia = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copia)); }
-    return r;
-  }).catch(() => caches.match(e.request)));
+self.addEventListener('message', event => {
+  if (event.data && event.data.tipo === 'ACTIVAR_ACTUALIZACION') self.skipWaiting();
+});
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith('guardia-') && key !== CACHE).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || (url.origin !== self.location.origin && url.hostname !== 'www.gstatic.com')) return;
+  if (url.origin === self.location.origin && url.pathname.endsWith('/version.json')) {
+    event.respondWith(fetch(request, { cache: 'no-store' }));
+    return;
+  }
+  event.respondWith((async () => {
+    try {
+      const response = await fetch(request);
+      if (response && response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE).then(cache => cache.put(request, copy)).catch(() => {});
+      }
+      return response;
+    } catch (error) {
+      const cached = await caches.match(request);
+      if (cached) return cached;
+      throw error;
+    }
+  })());
 });
