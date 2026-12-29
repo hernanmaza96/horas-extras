@@ -301,10 +301,29 @@ header{padding-top:max(14px,env(safe-area-inset-top))}
   background:linear-gradient(135deg,#1e9e53 0%,#0f7a6e 100%);
   box-shadow:0 4px 16px rgba(0,0,0,.35);
 }
-/* Ajustes del selector de período personalizado */
-.periodo-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
-.periodo-form label{margin:0;font-size:.86rem}
-.periodo-form input{margin-top:5px;min-width:0}
-.periodo-guardar{grid-column:1/-1;width:100%;background:var(--noche);color:#fff;border:1px solid var(--noche2);box-shadow:0 3px 10px rgba(15,36,54,.16)}
-.periodo-guardar:active{transform:translateY(1px)}
-@media(max-width:360px){.periodo-form{grid-template-columns:1fr}.periodo-guardar{grid-column:auto}}
+/* ---------- impresión completa de la planilla ---------- */
+.solo-impresion{display:none}
+.nombre-equipo{display:block;margin:3px 0 5px;font-size:.82rem;line-height:1.15;font-weight:700}
+.nombres-equipo{font-size:.72rem;line-height:1.25;font-weight:500}
+@page{size:A4 landscape;margin:8mm}
+@media print{
+  header,nav,.no-print,.solo-pantalla{display:none!important}
+  .solo-impresion{display:block!important}
+  body{background:#fff!important;color:#111!important;font-size:9px}
+  main{padding:0!important;max-width:none!important;margin:0!important}
+  .solo-impresion h1{font-size:17px;text-align:center;margin:0 0 3px;color:#17324a}
+  .solo-impresion h2{font-size:13px;text-align:center;margin:0 0 9px;color:#35556e;text-transform:capitalize}
+  .tabla{max-height:none!important;overflow:visible!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+  table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:7.5px}
+  th,td{padding:3px 2px!important;white-space:normal!important;overflow-wrap:anywhere;border:1px solid #c8d2dc!important}
+  thead{display:table-header-group}
+  thead th{position:static!important;background:#17324a!important;color:#fff!important;font-size:7px;vertical-align:top}
+  thead th:first-child{width:6%}
+  thead th:last-child{width:10%}
+  .nombre-equipo{font-size:7.5px;color:#fff!important}
+  .nombres-equipo{font-size:6.5px;line-height:1.15;color:#f1f5f8!important}
+  tbody th{position:static!important;background:#edf2f6!important;font-size:7px}
+  tbody td{font-size:7px}
+  tr{break-inside:avoid;page-break-inside:avoid}
+  *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+}

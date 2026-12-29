@@ -401,20 +401,24 @@ const vistas = {
     };
     const tramos = dd => dd.reduce((t, d) => { const u = t[t.length - 1]; if (u && u[1] === d - 1) u[1] = d; else t.push([d, d]); return t; }, []).map(([a, b]) => a === b ? a : `${a} a ${b}`).join(', ');
     const mia = (grupo.find(c => mostrados(c.id, hoyISO()).some(u => u.id === yo.id)) || {}).id || (est(yo, hoyISO()) || {}).g;
-    const ver = soloMio ? grupo.filter(c => c.id === mia) : grupo;
-    const cabeza = ver.map(c => {
-      const porDia = fechas.map(f => mostrados(c.id, f));
-      const gente = [...new Map(porDia.flat().map(u => [u.id, u])).values()];
-      return `<th class="${c.id === mia ? 'mia' : ''}"><small>${c.zona}</small>${gente.map(u => {
-        const d = porDia.flatMap((l, i) => l.some(x => x.id === u.id) ? [i + 1] : []);
-        return esc(u.nombre) + (d.length < dias ? ` (${tramos(d)})` : '');
-      }).join('<br>') || 'Sin personal'}</th>`;
-    }).join('');
-    const filas = fechas.map((f, i) => `<tr class="${f === hoyISO() ? 'hoy-fila' : ''}"><th class="${esFeriado(f) ? 'feriado' : ''}">${'DLMMJVS'[new Date(f + 'T12:00').getDay()]} ${i + 1}</th>${ver.map(c => {
-      const turnos = mostrados(c.id, f).map(u => turno(u, f)), unicos = [...new Set(turnos)];
-      return `<td class="${clase(unicos.length ? unicos[0] : null)}${c.id === mia ? ' mia' : ''}">${unicos.length ? unicos.map(corto).join(' / ') : '—'}</td>`;
-    }).join('')}<td class="falta">${sinCubrir(f, tel).join(', ')}</td></tr>`).join('');
-    return `<h2>Planilla${tel ? ' de telefonistas' : ''}</h2>${selectorMes()}<p class="no-print"><button class="btn linea chico" data-mio>${soloMio ? 'Ver todos los equipos' : 'Ver solo mi equipo'}</button></p>${leyenda()}<div class="tabla"><table><thead><tr><th>Día</th>${cabeza}<th>Sin cubrir</th></tr></thead><tbody>${filas}</tbody></table></div>
+    const armarTabla = columnas => {
+      const cabeza = columnas.map(c => {
+        const porDia = fechas.map(f => mostrados(c.id, f));
+        const gente = [...new Map(porDia.flat().map(u => [u.id, u])).values()];
+        return `<th class="${c.id === mia ? 'mia' : ''}"><small>${esc(c.zona === 'tel' ? 'TELEFONÍA' : c.zona.toUpperCase())}</small><strong class="nombre-equipo">${esc(nombreGuardia(c.id) || c.id)}</strong><div class="nombres-equipo">${gente.map(u => {
+          const d = porDia.flatMap((l, i) => l.some(x => x.id === u.id) ? [i + 1] : []);
+          return esc(u.nombre) + (d.length < dias ? ` (${tramos(d)})` : '');
+        }).join('<br>') || 'Sin personal'}</div></th>`;
+      }).join('');
+      const filas = fechas.map((f, i) => `<tr class="${f === hoyISO() ? 'hoy-fila' : ''}"><th class="${esFeriado(f) ? 'feriado' : ''}">${'DLMMJVS'[new Date(f + 'T12:00').getDay()]} ${i + 1}</th>${columnas.map(c => {
+        const turnos = mostrados(c.id, f).map(u => turno(u, f)), unicos = [...new Set(turnos)];
+        return `<td class="${clase(unicos.length ? unicos[0] : null)}${c.id === mia ? ' mia' : ''}">${unicos.length ? unicos.map(corto).join(' / ') : '—'}</td>`;
+      }).join('')}<td class="falta">${sinCubrir(f, tel).join(', ') || '—'}</td></tr>`).join('');
+      return `<div class="tabla"><table><thead><tr><th>Día</th>${cabeza}<th>Sin cubrir</th></tr></thead><tbody>${filas}</tbody></table></div>`;
+    };
+    const columnasPantalla = soloMio ? grupo.filter(c => c.id === mia) : grupo;
+    return `<h2 class="no-print">Planilla${tel ? ' de telefonistas' : ' de oficiales y ayudantes'}</h2>${selectorMes()}<p class="no-print"><button class="btn linea chico" data-mio>${soloMio ? 'Ver todos los equipos' : 'Ver solo mi equipo'}</button></p>${leyenda()}<div class="solo-pantalla">${armarTabla(columnasPantalla)}</div>
+    <section class="solo-impresion"><h1>Planilla mensual${tel ? ' de telefonistas' : ' de oficiales y ayudantes'}</h1><h2>${esc(nombreMes(mesVisto))}</h2>${armarTabla(grupo)}</section>
     <p class="no-print" style="margin-top:12px"><button class="btn linea" data-imprimir>Imprimir o guardar PDF</button></p>`;
   },
   equipo() {

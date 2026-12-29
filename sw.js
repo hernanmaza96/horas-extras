@@ -1,5 +1,5 @@
 /* Guardia Reclamos: actualización inmediata y limpieza de cachés anteriores */
-const CACHE = 'guardia-26';
+const CACHE = 'guardia-27';
 const ARCHIVOS = ['./', 'index.html', 'style.css', 'script.js', 'firebase-config.js', 'manifest.json', 'icon-192.png', 'version.json'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())));
 self.addEventListener('message', e => {
