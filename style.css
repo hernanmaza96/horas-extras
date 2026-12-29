@@ -126,3 +126,30 @@ tr.hoy-fila td{box-shadow:inset 0 2px var(--volt),inset 0 -2px var(--volt)}
 .calendario .es-hoy{outline:2px solid var(--volt)}
 .calendario i{position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--volt);border:1px solid #1d1600}
 @media print{:root[data-tema=oscuro]{--fondo:#fff;--papel:#fff;--tinta:#000;--suave2:#f5f7f9;--linea:#bbb;--t0:#e4e0f5;--t6:#fdefc4;--t12:#ffdcc0;--t18:#d3e2f7;--t8:#d8efd6;--t16:#f6d9e4;color-scheme:light}}
+
+/* ---------- mejoras visuales ---------- */
+h3{margin-top:30px}
+label{margin-bottom:10px}
+input,select{min-height:44px;padding:10px 12px}
+.btn{min-height:44px;padding:10px 16px}
+.btn.chico{min-height:36px}
+.btn.peligro{background:transparent;border:1px solid var(--mal);color:var(--mal)}
+/* tarjeta de hoy, con el color del turno */
+.hoy{border-left:10px solid var(--volt)}
+.hoy.t0{border-color:#8f82d6}.hoy.t18{border-color:#5b93dd}.hoy.t12{border-color:#ff9a4d}.hoy.t8{border-color:#6cc46a}.hoy.t16{border-color:#e07fa4}.hoy.tF{border-color:#4aa3d8}
+.hoy .hora{display:flex;align-items:center;gap:14px}
+/* menú con íconos */
+nav button{padding:8px 0 10px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:.78rem}
+nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav button.on svg{stroke:var(--volt)}
+/* planilla compacta */
+table{font-size:.78rem}
+th,td{padding:5px 4px}
+thead th{font-size:.76rem}
+tr.hoy-fila td{box-shadow:inset 0 3px var(--volt),inset 0 -3px var(--volt);font-weight:700}
+/* ingreso */
+.login-caja>img{display:block;width:72px;height:72px;margin:0 auto 10px}
+.login h1,.login-caja>p{text-align:center}
+#f-login{background:var(--noche2);border:1px solid #335470;border-radius:14px;padding:18px}
+#f-login input{background:var(--noche)}
+@media print{table{font-size:9px}th,td{padding:2px 3px}}

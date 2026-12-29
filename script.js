@@ -265,7 +265,7 @@ function selectorIngreso() {
 }
 function login() {
   $('#app').innerHTML = `<div class="login"><div class="login-caja">
-    <h1>Guardia<br>Reclamos</h1><p>Horas extras y francos de la cooperativa</p>
+    <img src="icon-192.png" alt=""><h1>Guardia<br>Reclamos</h1><p>Horas extras y francos de la cooperativa</p>
     <form id="f-login">
       <label>Usuario<input name="usuario" autocomplete="username" autocapitalize="none" required></label>
       <label>Contraseña<span style="display:flex;gap:8px"><input style="flex:1;min-width:0" name="clave" type="password" autocomplete="current-password" required><button type="button" class="btn linea chico" data-ver aria-label="Mostrar contraseña">👁</button></span></label>
@@ -281,7 +281,7 @@ function filaRegistro(r) {
   const horas = r.tipo === 'retiro' ? `−${fmt(c.usado)}` : r.tipo === 'licencia' ? `${num(r.hasta) - num(r.fecha) + 1} d` : [c.h50 ? `${fmt(c.h50)} 50%` : '', c.h100 ? `${fmt(c.h100)} 100%` : ''].filter(Boolean).join('<br>') || '0 h';
   return `<div class="item"><div><strong>${titulo}</strong>
     <div class="muted">${fechaCorta(r.fecha)}${r.hasta ? ' al ' + fechaCorta(r.hasta) : ''}${r.entrada ? `, de ${r.entrada} a ${r.salida}` : ''}${r.motivo ? '. ' + esc(r.motivo) : ''}</div>
-    ${cerrado(r.persona, r.fecha.slice(0, 7)) ? '' : `<div class="acciones"><button class="btn linea chico" data-editar="${r.id}">Editar</button> <button class="btn linea chico" data-borrar="${r.id}">Borrar</button></div>`}
+    ${cerrado(r.persona, r.fecha.slice(0, 7)) ? '' : `<div class="acciones"><button class="btn linea chico" data-editar="${r.id}">Editar</button> <button class="btn chico peligro" data-borrar="${r.id}">Borrar</button></div>`}
   </div><div class="horas">${horas}</div></div>`;
 }
 
@@ -294,8 +294,8 @@ const vistas = {
     for (let i = 1; i < 40 && !franco; i++) if (turno(yo, iso(num(f) + i)) === 'F') franco = iso(num(f) + i);
     const m = totales(yo.id, f.slice(0, 7)), s = totales(yo.id);
     const ahora = (new Date().getHours() * 60 + new Date().getMinutes()) / 14.4;
-    return `<section class="hoy"><div class="muted">Hoy, ${fechaCorta(f)}</div>
-      <div class="hora">${textoTurno(t)}</div>
+    return `<section class="hoy t${t}"><div class="muted">Hoy, ${fechaCorta(f)}</div>
+      <div class="hora">${typeof t === 'number' ? (t === 0 || t >= 18 ? '<span aria-hidden="true">🌙</span>' : '<span aria-hidden="true">☀️</span>') : ''}<span>${textoTurno(t)}</span></div>
       <div class="reloj">${typeof t === 'number' ? `<i style="left:${t / .24}%;width:25%"></i>` : ''}<b style="left:${ahora}%"></b></div>
       <div class="escala"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
       <p class="muted">Próxima guardia: ${(() => { for (let i = 1; i < 40; i++) { const d = iso(num(f) + i), x = turno(yo, d); if (typeof x === 'number') return `${fechaCorta(d)}, ${textoTurno(x)}`; } return 'sin datos'; })()}</p>
@@ -416,12 +416,16 @@ function editar(id) {
   n.motivo = motivo;
   agregar('registros', n); quitar('registros', id); aviso('Registro corregido');
 }
+const ICONOS = {
+  inicio: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', cargar: 'M12 5v14M5 12h14', mes: 'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5',
+  planilla: 'M3 4h18v16H3zM3 10h18M3 15h18M9 4v16', equipo: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 010 7M18 15c2.5.5 4 2.5 4 6'
+};
 function render() {
   if (!yo) return login();
   const menu = [['inicio', 'Inicio'], ['cargar', 'Cargar'], ['mes', 'Mi mes'], ['planilla', 'Planilla'], ['equipo', 'Equipo']];
   const e = est(yo, hoyISO());
   $('#app').innerHTML = `<header><div><strong>${esc(yo.nombre)}</strong><small>${e ? e.rol === 'telefonista' ? 'telefonista' : `${e.rol}, guardia ${cuadrilla(e.g).zona}` : 'sin guardia hoy'}${NUBE ? '' : ' · sin conexión compartida'}<span id="sync"></span></small></div><button class="btn linea chico" data-salir>Salir</button></header>
-    <main>${vistas[vista]()}</main><nav>${menu.map(([id, n]) => `<button data-vista="${id}" class="${id === vista ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
+    <main>${vistas[vista]()}</main><nav>${menu.map(([id, n]) => `<button data-vista="${id}" class="${id === vista ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONOS[id]}"/></svg>${n}</button>`).join('')}</nav>`;
   estadoSync();
   if (vista === 'cargar') completar('fecha');
   if (vista === 'equipo') { actualizarFalta(); actualizarMov(); }
