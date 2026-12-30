@@ -506,6 +506,7 @@ nav button.salta svg{animation:salta .45s ease-out}
 .francos .estado{text-align:right;flex:none;max-width:42%}
 .estado.usado{color:var(--suave)}
 .francos-saldo{padding:13px 14px}
-.francos-inicial{padding:12px 14px;border-top:1px solid var(--linea)}
-.francos-inicial .fila{align-items:end}
-.francos-inicial p{margin-bottom:10px}
+nav button{flex:1;min-width:0}
+nav button{font-size:.95rem;font-weight:600;padding:10px 0 12px;white-space:nowrap}
+nav svg{width:30px;height:30px}
+main{padding-bottom:110px}
