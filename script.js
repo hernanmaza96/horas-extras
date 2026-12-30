@@ -191,7 +191,7 @@ function horasDe(r) {
   const enFranco = (r.horario ? turnoSinCambios(u, r.fecha) : t) === 'F';
   const duracion = (minutos(r.salida) - minutos(r.entrada) + 1440) % 1440;
   // Venir en el franco: todo al 100% y suma franco
-  if (enFranco) { res.h100 = res.franco = redondear(duracion); return res; }
+  if (enFranco) { res.h100 = res.franco = redondear(duracion); res.causa = 'Trabajaste en tu franco'; return res; }
   if (typeof t !== 'number') return res;
   const saleDeFranco = turno(u, iso(num(r.fecha) + 1)) === 'F';
   // Al volver del franco, lo trabajado antes de la hora del turno propio todavía es franco
@@ -209,8 +209,9 @@ function horasDe(r) {
   }
   const previo = redondear(antes), extra = redondear(largo);
   res.h100 = previo; res.franco = previo;
+  if (previo) res.causa = 'Entraste antes de tu turno al volver del franco';
   // Pasarse del turno entrando en el franco
-  if (saleDeFranco && despues) { res.h100 += extra; res.franco += extra; return res; }
+  if (saleDeFranco && despues) { res.h100 += extra; res.franco += extra; if (extra && !previo) res.causa = 'Te pasaste del turno entrando en tu franco'; return res; }
   // De 21 a 06 siempre al 100
   let noche = 0;
   if (extra) for (let i = 0; i < largo; i++) { const m = (desde + i) % 1440; if (m >= 1260 || m < 360) noche++; }
@@ -239,6 +240,21 @@ function calcular(r) {
   if (suma(otros) + h.franco < MINIMO_FRANCO) res.saldo = h.franco;
   else if (r.id ? !antes.length : suma(otros) < MINIMO_FRANCO) res.francos = 1;
   return res;
+}
+// Cada franco compensatorio con su origen; al usar uno se descuenta primero el más antiguo
+function historialFrancos(id) {
+  const orden = (a, b) => a.fecha.localeCompare(b.fecha) || String(a.entrada || '').localeCompare(String(b.entrada || ''));
+  const mios = datos.registros.filter(r => r.persona === id).sort(orden);
+  const ganados = mios.filter(r => calcular(r).francos).map(r => {
+    const delDia = mios.filter(x => x.fecha === r.fecha && (x.tipo === 'turno' || x.tipo === 'cobertura') && horasDe(x).franco);
+    return { fecha: r.fecha, horarios: delDia.map(x => `${x.entrada} a ${x.salida}`).join(' y '), causa: [...new Set(delDia.map(x => horasDe(x).causa))].join('. '), usado: null };
+  });
+  const sinOrigen = [];
+  let libre = 0;
+  mios.filter(r => r.tipo === 'retiro').forEach(r => {
+    for (let i = 0; i < calcular(r).francosUsados; i++) ganados[libre] ? ganados[libre++].usado = r.fecha : sinOrigen.push(r.fecha);
+  });
+  return { ganados, sinOrigen };
 }
 function totales(id, mes, rango = null) {
   const s = { h50: 0, h100: 0, saldo: 0, usado: 0, francos: 0, francosUsados: 0 };
@@ -366,6 +382,16 @@ function login() {
 }
 
 /* ---------- Registros ---------- */
+const fechaLarga = f => `${fechaCorta(f)} ${f.slice(0, 4)}`;
+function solapaFrancos() {
+  const { ganados, sinOrigen } = historialFrancos(yo.id), s = totales(yo.id);
+  const fila = (titulo, detalle, estado, clase) => `<div class="item"><div><strong>${titulo}</strong><div class="muted">${detalle}</div></div><span class="estado ${clase}">${estado}</span></div>`;
+  const filas = [...ganados].reverse().map(g => fila(fechaLarga(g.fecha), `${g.horarios}<br>${g.causa}`, g.usado ? `Usado el ${fechaLarga(g.usado)}` : 'Disponible', g.usado ? 'usado' : 'aprobada'))
+    .concat(sinOrigen.map(f => fila(fechaLarga(f), 'Franco usado sin uno ganado que lo respalde', 'Usado', 'rechazada')));
+  return `<details class="solapa-anual solapa-francos"><summary><span>Ver mis francos</span><i>⌄</i></summary><div class="francos">
+    <p class="francos-saldo"><strong>${nFrancos(Math.max(0, s.francos - s.francosUsados))}</strong> disponible${s.francos - s.francosUsados === 1 ? '' : 's'} · Horas franco: <strong>${fmt(s.saldo - s.usado)}</strong></p>
+    ${filas.join('') || '<div class="vacio">Todavía no ganaste francos compensatorios.</div>'}</div></details>`;
+}
 function filaRegistro(r) {
   const c = calcular(r);
   const titulo = r.tipo === 'retiro' ? 'Franco compensatorio' : r.tipo === 'licencia' ? 'Licencia médica' : r.tipo === 'cobertura' ? `Cubrí ${r.cubre ? 'a ' + esc(persona(r.cubre).nombre) : 'una guardia'}` : 'Mi turno';
@@ -436,6 +462,7 @@ const vistas = {
     <p style="margin-top:12px"><button class="btn-wa" data-whatsapp><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 2 17.7L.5 23.5l6-1.6A11.8 11.8 0 0 0 20.5 3.5ZM12 21a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.5.9.9-3.4-.2-.4A9.8 9.8 0 1 1 12 21Zm5.4-7.3c-.3-.2-1.7-.9-2-.9s-.5-.2-.7.2-.8.9-.9 1.1-.3.2-.6.1a8 8 0 0 1-2.4-1.5 9 9 0 0 1-1.7-2.1c-.2-.3 0-.5.1-.6l.5-.6c.2-.2.2-.4.3-.5.1-.2 0-.4 0-.6s-.7-1.7-1-2.3c-.2-.5-.5-.4-.7-.4h-.6c-.2 0-.6.1-.9.4s-1.2 1.2-1.2 2.8 1.2 3.2 1.4 3.4a11 11 0 0 0 4.3 3.8c.6.3 1.1.5 1.5.6.6.2 1.2.2 1.6.1.5-.1 1.7-.7 2-1.4.2-.7.2-1.3.2-1.4s-.2-.2-.5-.4Z"/></svg><span>Compartir resumen por WhatsApp</span></button></p>
     <section class="periodo-bloque"><div class="periodo-cabecera"><span>Período de horas</span><strong>${fechaCorta(rangoHoras.desde)} – ${fechaCorta(rangoHoras.hasta)}</strong></div><form id="f-periodo" class="periodo-form"><label>Desde<input type="date" name="desde" value="${rangoHoras.desde}" required></label><label>Hasta<input type="date" name="hasta" value="${rangoHoras.hasta}" required></label><button class="btn periodo-guardar" type="button" data-guardar-periodo>Guardar período</button></form><p class="muted">Modificá las fechas para ajustar qué registros se incluyen en el resumen.</p></section>
     <details class="solapa-anual"><summary><span>Ver cálculo anual ${mesVisto.slice(0, 4)}</span><i>⌄</i></summary>${(() => { const a = totales(yo.id, mesVisto.slice(0, 4)), s = totales(yo.id); return `<div class="medidor"><div><b>${fmt(a.h50)}</b><span>al 50%</span></div><div><b>${fmt(a.h100)}</b><span>al 100%</span></div>${celdaFranco(s.francos - s.francosUsados, s.saldo - s.usado, ' de saldo')}</div>`; })()}</details>
+    ${solapaFrancos()}
     <h3>Calendario</h3>${leyenda()}${calendario}
     <h3>Registros</h3><div class="lista">${l.map(filaRegistro).join('') || '<div class="vacio">No hay registros este mes. Cargá el primero desde "Cargar".</div>'}</div>
     <p style="margin-top:14px"><button class="btn ${c ? 'linea' : ''}" data-cierre>${c ? 'Reabrir mes' : 'Cerrar mes'}</button>${c ? ' <button class="btn" data-pdf>Descargar PDF</button>' : ''} <button class="btn linea" data-historial>Descargar mi historial</button></p>
@@ -499,7 +526,7 @@ const vistas = {
     <label>Desde (primer día con el cambio)<input type="date" name="desde" min="2026-12-01" required></label><button class="btn">Guardar en la planilla</button></form>
     <p class="muted">Los meses anteriores no cambian. Los turnos y francos quedan en la guardia, no en la persona.</p>
     <div class="lista" style="margin-top:12px">${[...datos.movimientos].sort((a, b) => b.desde.localeCompare(a.desde)).map(m => `<div class="item"><span>${esc(persona(m.persona).nombre)}: ${m.alta ? 'ingresa como ' + m.rol + ' en ' + nombreGuardia(m.guardia) : m.guardia === 'baja' ? 'baja' : m.rol + ' en ' + nombreGuardia(m.guardia)}<br><span class="muted">Desde ${fechaCorta(m.desde)} ${m.desde.slice(0, 4)}</span></span><button class="btn linea chico" data-mov-borrar="${m.id}">Borrar</button></div>`).join('') || '<div class="vacio">No hay cambios de personal.</div>'}</div>
-    <h3>Agenda de guardias · próximos 14 días</h3><div class="lista">${agenda}</div><h3>Mi mes</h3>${vistas.mes().replace('<h2>Mi mes</h2>', '')}</div>`;
+    <h3>Agenda de guardias · próximos 14 días</h3><div class="lista">${agenda}</div></div>`;
   },
   notificaciones() {
     const items = [...datos.auditoria].sort((a,b)=>String(b.fecha||'').localeCompare(String(a.fecha||''))).slice(0,100);
@@ -698,7 +725,8 @@ function contar(el) {
 }
 
 // Cálculo anual: se abre y se cierra suave, y queda como estaba al redibujar
-let anualAbierto = false;
+const solapasAbiertas = new Set();
+const claveSolapa = d => d.classList.contains('solapa-francos') ? 'francos' : 'anual';
 document.addEventListener('click', e => {
   const s = e.target.closest('.solapa-anual summary');
   if (!s) return;
@@ -706,7 +734,7 @@ document.addEventListener('click', e => {
   const d = s.parentElement;
   if (d.dataset.moviendo) return;
   const abrir = !d.open;
-  anualAbierto = abrir;
+  abrir ? solapasAbiertas.add(claveSolapa(d)) : solapasAbiertas.delete(claveSolapa(d));
   if (quieto() || !d.animate) { d.open = abrir; return; }
   d.dataset.moviendo = '1';
   const desde = d.offsetHeight;
@@ -764,7 +792,7 @@ function historial() {
   descargarPDF(csv, `mis-horas-${hoyISO()}.csv`, 'text/csv');
 }
 function render() {
-  if (!yo) { saludado = false; libre = false; ultimaPantalla = ultimaVista = ''; anualAbierto = false; faltaSel.quien = faltaSel.fecha = ''; login(); const u = $('[name="usuario"]'); if (u && !u.value) u.value = guardado('usuario') || ''; return; }
+  if (!yo) { saludado = false; libre = false; ultimaPantalla = ultimaVista = ''; solapasAbiertas.clear(); faltaSel.quien = faltaSel.fecha = ''; login(); const u = $('[name="usuario"]'); if (u && !u.value) u.value = guardado('usuario') || ''; return; }
   if (guardado(claveBio()) && !libre) {
     $('#app').innerHTML = `<div class="login"><div class="login-caja"><img src="icon-192.png" alt=""><h1>${esc(yo.nombre)}</h1><button class="btn ancho" data-desbloquear>Desbloquear con el celular</button><p><button class="btn linea ancho" data-salir>Entrar con contraseña</button></p></div></div>`;
     return;
@@ -775,7 +803,7 @@ function render() {
     <main>${vistas[vista]()}</main><nav>${menu.map(([id, n]) => `<button data-vista="${id}" class="${id === vista ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONOS[id]}"/></svg>${n}</button>`).join('')}</nav>`;
   estadoSync();
   mostrarClima();
-  if (anualAbierto) { const d = $('.solapa-anual'); if (d) d.open = true; }
+  document.querySelectorAll('.solapa-anual').forEach(d => d.open = solapasAbiertas.has(claveSolapa(d)));
   animarPantalla();
   if (!saludado) { saludado = true; setTimeout(bienvenida, 1500); }
   if (vista === 'cargar') completar('fecha');

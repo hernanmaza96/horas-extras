@@ -499,3 +499,10 @@ nav button.salta svg{animation:salta .45s ease-out}
 @keyframes rafaga{to{left:110%}}
 @media (prefers-reduced-motion:reduce){.gota,.rafaga,.ico i{display:none!important}}
 .premium-card .cubre .item{padding:10px 12px}
+
+/* ---------- historial de francos ---------- */
+.solapa-francos{margin-top:10px}
+.francos .item{border-top:1px solid var(--linea);align-items:flex-start}
+.francos .estado{text-align:right;flex:none;max-width:42%}
+.estado.usado{color:var(--suave)}
+.francos-saldo{padding:13px 14px}
