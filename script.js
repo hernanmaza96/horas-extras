@@ -35,12 +35,7 @@ const francosHasta = (c, n) => { const d = n - num(c.ancla), p = c.p || 48, k = 
 /* Turno de una cuadrilla: hora de inicio, 'F' franco, o null sin datos */
 function turnoCuadrilla(c, n) {
   if (n < INICIO) return null;
-  if (c.id === 'v') { // única columna sin patrón conocido: solo diciembre 2026
-    const d = n - INICIO;
-    if (d > 30) return null;
-    if (d % 7 === 0) return 'F';
-    return Math.floor((d - 1) / 7) % 2 === 0 ? 18 : 6;
-  }
+  if (c.id === 'v') return turnoCuadrilla(cuadrilla('t6'), n); // Cardoso J.: mismo horario que Pereyra cuando no está cubriendo
   if (esFranco(c, n)) return 'F';
   if (c.manual) { // S/G: 2 días tras el franco; 1 solo en la semana corta
     const d = ((n - num(c.ancla)) % 34 + 34) % 34;
@@ -360,7 +355,8 @@ const selectorMes = () => {
 /* ---------- Ingreso ---------- */
 function deGuardia() {
   const f = hoyISO();
-  const lista = activos(f).filter(u => turno(u, f) === turnoIngreso);
+  // Los telefonistas sin guardia (S/G) aparecen en todos los horarios, menos en los rurales (8 y 16)
+  const lista = activos(f).filter(u => turno(u, f) === turnoIngreso || (turno(u, f) === 'SG' && turnoIngreso % 6 === 0));
   return `<p>Hoy de ${rango(turnoIngreso)}</p><div class="quienes">${lista.map(u => `<button type="button" class="btn linea chico" data-usar="${u.usuario}">${esc(u.nombre)}</button>`).join('') || '<span>No hay nadie asignado.</span>'}</div>`;
 }
 function selectorIngreso() {
