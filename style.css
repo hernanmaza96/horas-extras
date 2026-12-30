@@ -430,3 +430,72 @@ header{background:linear-gradient(120deg,#0f2338,#19364f);border-bottom:4px soli
 .btn{background:var(--volt);color:#1d1600}
 .btn.linea{background:transparent;color:inherit;border-color:#34536d}
 .pill{background:rgba(255,180,0,.16);color:var(--tinta)}
+
+/* ---------- animaciones ---------- */
+main.entra{animation:entra .34s ease-out}
+@keyframes entra{from{opacity:0;transform:translateY(12px)}}
+nav button.salta svg{animation:salta .45s ease-out}
+@keyframes salta{40%{transform:translateY(-6px) scale(1.15)}70%{transform:translateY(1px)}}
+.reloj.llena i{transform-origin:left;animation:llena .8s ease-out .15s backwards}
+@keyframes llena{from{transform:scaleX(0)}}
+.btn:active,.btn-wa:active,nav button:active{transform:scale(.95)}
+.btn-wa{position:relative;overflow:hidden}
+.btn-wa::after{content:"";position:absolute;top:0;bottom:0;left:-40%;width:35%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);transform:skewX(-20deg);opacity:0;pointer-events:none}
+.btn-wa.brillo::after{animation:brillo .6s ease-out}
+@keyframes brillo{from{left:-40%;opacity:1}to{left:120%;opacity:1}}
+#toast{transform:translate(-50%,16px);transition:opacity .22s,transform .22s ease-out}
+#toast.ver{transform:translate(-50%,0)}
+.capa{animation:aparece .2s ease-out}
+.cartel{animation:sube .32s ease-out}
+.nueva{animation:sube .32s ease-out}
+@keyframes aparece{from{opacity:0}}
+@keyframes sube{from{opacity:0;transform:translateY(40px)}}
+.exito{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:25;animation:exito 1.3s ease forwards}
+.exito svg{width:104px;height:104px;fill:none;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 8px 18px rgba(0,0,0,.3))}
+.exito circle{fill:#1d7a55;stroke:#fff}
+.exito path{stroke:#fff;stroke-dasharray:40;animation:tilde .45s ease-out .2s backwards}
+@keyframes exito{0%{opacity:0;transform:scale(.7)}18%{opacity:1;transform:scale(1.06)}28%,75%{opacity:1;transform:scale(1)}100%{opacity:0}}
+@keyframes tilde{from{stroke-dashoffset:40}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.exito{display:none}}
+
+/* ---------- guardias: buscador con sugerencias ---------- */
+.gestion label{margin-top:12px}
+.buscador{position:relative}
+.buscador>label{margin-bottom:0}
+.sugerencias{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--papel);border:1px solid var(--linea);border-radius:12px;box-shadow:var(--sombra);overflow:hidden;z-index:6}
+.sugerencias button{display:block;width:100%;text-align:left;background:none;border:0;padding:10px 14px;min-height:48px;cursor:pointer}
+.sugerencias button+button{border-top:1px solid var(--linea)}
+.sugerencias button:hover,.sugerencias button:focus-visible{background:var(--suave2)}
+.sugerencias small{display:block;color:var(--suave)}
+.sugerencias p{padding:12px 14px}
+.cubre{margin-top:10px}
+/* ---------- pronóstico animado ---------- */
+.escena{position:relative;overflow:hidden;display:flex;align-items:center;gap:16px;padding:18px;border:1px solid var(--linea);border-radius:16px;background:var(--papel);box-shadow:var(--sombra)}
+.escena .ahora{margin:0;position:relative}
+.escena .ahora small{display:block;margin-top:6px}
+.escena .ico{font-size:3rem}
+.actualizado{margin:8px 0 10px}
+.ico{position:relative;display:inline-block;line-height:1.2}
+.ico b{display:inline-block;font-weight:400}
+.ico i{display:none;position:absolute;bottom:-4px;width:2px;height:7px;border-radius:2px;background:#5fb8ee}
+.ico.lluvia i,.ico.tormenta i,.ico.nieve i{display:block;animation:cae .8s linear infinite}
+.ico.nieve i{width:4px;height:4px;background:#fff;animation-duration:1.8s}
+.ico i:nth-of-type(1){left:22%}.ico i:nth-of-type(2){left:48%;animation-delay:-.3s}.ico i:nth-of-type(3){left:74%;animation-delay:-.55s}
+.ico.sol b{animation:gira 12s linear infinite}
+.ico.parcial b,.ico.nube b,.ico.lluvia b,.ico.niebla b{animation:flota 3.5s ease-in-out infinite alternate}
+.ico.tormenta b{animation:relampago 2.6s linear infinite}
+.viento{display:inline-block;font-style:normal;animation:sopla 1.2s ease-in-out infinite}
+.gota{position:absolute;top:-14px;width:1.5px;height:14px;background:linear-gradient(transparent,#5fb8ee);opacity:.6;animation:llueve 1s linear infinite;pointer-events:none}
+.escena.nieve .gota{width:4px;height:4px;border-radius:50%;background:#fff;animation-duration:3s}
+.rafaga{position:absolute;left:-30%;width:28%;height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,var(--suave));opacity:.5;animation:rafaga 1.8s ease-in infinite;pointer-events:none}
+.escena.tormenta::after{content:"";position:absolute;inset:0;background:#dbeaff;opacity:0;animation:destello 4s linear infinite;pointer-events:none}
+@keyframes cae{from{transform:translateY(-4px);opacity:0}30%{opacity:1}to{transform:translateY(7px);opacity:0}}
+@keyframes llueve{to{transform:translateY(130px)}}
+@keyframes gira{to{transform:rotate(360deg)}}
+@keyframes flota{from{transform:translateX(-3px)}to{transform:translateX(3px)}}
+@keyframes relampago{0%,88%,94%,100%{filter:none}91%,97%{filter:brightness(1.8)}}
+@keyframes destello{0%,90%,94%,100%{opacity:0}92%,96%{opacity:.22}}
+@keyframes sopla{50%{transform:translateX(4px)}}
+@keyframes rafaga{to{left:110%}}
+@media (prefers-reduced-motion:reduce){.gota,.rafaga,.ico i{display:none!important}}
+.premium-card .cubre .item{padding:10px 12px}

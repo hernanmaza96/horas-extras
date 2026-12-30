@@ -139,7 +139,7 @@ function escuchar() {
       auditoriaInicializada = true;
     }
     if (col === 'movimientos') identificar();
-    if (yo && !['cargar', 'equipo'].includes(vista)) render();
+    if (yo && vista !== 'cargar' && !(vista === 'guardias' && formTocado)) render();
     else if (yo && vista === 'cargar') actualizarCarga();
     estadoSync();
   }, () => aviso('Sin permiso para leer los datos'));
@@ -265,6 +265,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const HORARIOS = [0, 6, 12, 18, 8, 16];
 const rango = t => `${String(t).padStart(2, '0')} a ${String(t + 6).padStart(2, '0')}`;
+let formTocado = false;
 let yo = null, vista = 'inicio', mesVisto, temporizador, instalador = null;
 let turnoIngreso = Math.floor(new Date().getHours() / 6) * 6;
 function aviso(txt) {
@@ -441,9 +442,15 @@ const vistas = {
     <section class="solo-impresion"><h1>Planilla mensual${tel ? ' de telefonistas' : ' de oficiales y ayudantes'}</h1><h2>${esc(nombreMes(mesVisto))}</h2>${armarTabla(grupo)}</section>
     <div class="acciones-planilla no-print"><button class="btn btn-descargar-planilla" data-descargar-planilla>Descargar planilla completa (PDF)</button><button class="btn linea" data-imprimir>Imprimir planilla</button></div>`;
   },
-  equipo() {
-    const gente = activos();
-    return `<div class="no-print"><h2>¿A quién le toca?</h2><form id="f-falta"><label>Fecha<input type="date" name="fecha" value="${hoyISO()}" min="2026-12-01"></label><label>Quién falta<select name="quien">${opciones(gente, yo.id)}</select></label></form><div id="res-falta"></div>
+  guardias() {
+    const gente = activos(), f = hoyISO(), personasHoy = activos(f), faltantes = [...sinCubrir(f, false), ...sinCubrir(f, true)];
+    const agenda = Array.from({length:14},(_,i)=>iso(num(f)+i)).map(d=>{const activosDia=activos(d), licencias=datos.registros.filter(r=>r.tipo==='licencia'&&d>=r.fecha&&d<=r.hasta).map(r=>persona(r.persona).nombre), vacaciones=datos.vacaciones.filter(v=>d>=v.desde&&d<=v.hasta).map(v=>`${persona(v.titular).nombre} → ${persona(v.cubre).nombre}`), faltan=[...sinCubrir(d,false),...sinCubrir(d,true)];return `<div class="item"><div><strong>${fechaCorta(d)}</strong><small class="muted">${activosDia.length} integrantes activos · ${licencias.length} licencias · ${vacaciones.length} reemplazos</small>${licencias.length||vacaciones.length?`<small>${[...licencias.map(x=>'Licencia: '+x),...vacaciones.map(x=>'Vacaciones: '+x)].map(esc).join(' · ')}</small>`:''}</div><span class="pill">${faltan.length?faltan.length+' franjas sin cubrir':'Cobertura OK'}</span></div>`;}).join('');
+    const grupos = CUADRILLAS.filter(c => c.id !== 'v').map(c => { const miembros = personasHoy.filter(u => est(u, f).g === c.id); return `<section class="premium-card"><div class="card-head"><strong>${esc(nombreGuardia(c.id))}</strong><span class="pill">${miembros.length} integrante${miembros.length === 1 ? '' : 's'}</span></div>${miembros.map(u => `<div class="item"><span>${esc(u.nombre)}<small class="muted">${esc(est(u, f).rol)}</small></span><b>${esc(textoTurno(turno(u, f)))}</b></div>`).join('') || '<p class="muted">Sin integrantes activos.</p>'}</section>`; }).join('');
+    return `<div class="no-print"><h2>Guardias</h2>
+    <div class="premium-card gestion"><strong>¿Quién falta?</strong>
+    <form id="f-busqueda" autocomplete="off"><div class="buscador"><label for="buscar-persona">Nombre</label><input id="buscar-persona" name="q" value="${faltaSel.quien ? esc(persona(faltaSel.quien).nombre) : ''}" placeholder="Empezá a escribir…" role="combobox" aria-expanded="false" aria-controls="sugerencias" autocomplete="off" enterkeyhint="search"><div id="sugerencias" class="sugerencias" role="listbox" hidden></div></div>
+    <label>Fecha en que falta<input type="date" name="fecha" value="${faltaSel.fecha || f}" min="2026-12-01"></label></form><div id="res-falta" aria-live="polite"></div></div>
+    <div class="premium-card"><strong>Estado de cobertura · ${fechaCorta(f)}</strong><p>${faltantes.length ? 'Hay franjas sin cobertura detectadas: ' + faltantes.map(esc).join(', ') : 'No se detectan franjas descubiertas con la información actual.'}</p></div><h3>Equipos de hoy</h3><div class="premium-grid">${grupos}</div>
     <h3>Cambio de guardia</h3><form id="f-cambio"><label>Fecha<input type="date" name="fecha" value="${hoyISO()}" min="2026-12-01" required></label><div class="fila"><label>Quién<select name="a">${opciones(gente, yo.id)}</select></label><label>Cambia con<select name="b">${opciones(gente.filter(u => u.id !== yo.id).sort((x, y) => (est(y, hoyISO()).rol === (est(yo, hoyISO()) || {}).rol) - (est(x, hoyISO()).rol === (est(yo, hoyISO()) || {}).rol)))}</select></label></div><button class="btn">Guardar cambio</button></form>
     <p class="muted">Ese día intercambian turno. Si devuelven la guardia otro día, cargá otro cambio.</p>
     <div class="lista" style="margin-top:12px">${datos.cambios.filter(c => c.fecha >= hoyISO()).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(c => `<div class="item"><span>${esc(persona(c.a).nombre)} y ${esc(persona(c.b).nombre)}<br><span class="muted">${fechaCorta(c.fecha)}</span></span><button class="btn linea chico" data-cambio="${c.id}">Borrar</button></div>`).join('') || '<div class="vacio">No hay cambios próximos.</div>'}</div>
@@ -457,13 +464,8 @@ const vistas = {
     <div class="fila" data-mov="alta cambio"><label>Puesto<select name="rol"><option>oficial</option><option>ayudante</option><option>telefonista</option></select></label><label>Guardia<select name="guardia">${CUADRILLAS.map(c => `<option value="${c.id}">${nombreGuardia(c.id)}</option>`).join('')}</select></label></div>
     <label>Desde (primer día con el cambio)<input type="date" name="desde" min="2026-12-01" required></label><button class="btn">Guardar en la planilla</button></form>
     <p class="muted">Los meses anteriores no cambian. Los turnos y francos quedan en la guardia, no en la persona.</p>
-    <div class="lista" style="margin-top:12px">${[...datos.movimientos].sort((a, b) => b.desde.localeCompare(a.desde)).map(m => `<div class="item"><span>${esc(persona(m.persona).nombre)}: ${m.alta ? 'ingresa como ' + m.rol + ' en ' + nombreGuardia(m.guardia) : m.guardia === 'baja' ? 'baja' : m.rol + ' en ' + nombreGuardia(m.guardia)}<br><span class="muted">Desde ${fechaCorta(m.desde)} ${m.desde.slice(0, 4)}</span></span><button class="btn linea chico" data-mov-borrar="${m.id}">Borrar</button></div>`).join('') || '<div class="vacio">No hay cambios de personal.</div>'}</div></div>`;
-  },
-  guardias() {
-    const f = hoyISO(), personasHoy = activos(f), faltantes = [...sinCubrir(f, false), ...sinCubrir(f, true)];
-    const agenda = Array.from({length:14},(_,i)=>iso(num(f)+i)).map(d=>{const activosDia=activos(d), licencias=datos.registros.filter(r=>r.tipo==='licencia'&&d>=r.fecha&&d<=r.hasta).map(r=>persona(r.persona).nombre), vacaciones=datos.vacaciones.filter(v=>d>=v.desde&&d<=v.hasta).map(v=>`${persona(v.titular).nombre} → ${persona(v.cubre).nombre}`), faltan=[...sinCubrir(d,false),...sinCubrir(d,true)];return `<div class="item"><div><strong>${fechaCorta(d)}</strong><small class="muted">${activosDia.length} integrantes activos · ${licencias.length} licencias · ${vacaciones.length} reemplazos</small>${licencias.length||vacaciones.length?`<small>${[...licencias.map(x=>'Licencia: '+x),...vacaciones.map(x=>'Vacaciones: '+x)].map(esc).join(' · ')}</small>`:''}</div><span class="pill">${faltan.length?faltan.length+' franjas sin cubrir':'Cobertura OK'}</span></div>`;}).join('');
-    const grupos = CUADRILLAS.filter(c => c.id !== 'v').map(c => { const miembros = personasHoy.filter(u => est(u, f).g === c.id); return `<section class="premium-card"><div class="card-head"><strong>${esc(nombreGuardia(c.id))}</strong><span class="pill">${miembros.length} integrante${miembros.length === 1 ? '' : 's'}</span></div>${miembros.map(u => `<div class="item"><span>${esc(u.nombre)}<small class="muted">${esc(est(u, f).rol)}</small></span><b>${esc(textoTurno(turno(u, f)))}</b></div>`).join('') || '<p class="muted">Sin integrantes activos.</p>'}</section>`; }).join('');
-    return `<h2>Guardias y calendario</h2><form id="f-busqueda" class="busqueda-global"><input name="q" value="${esc(window.busquedaGlobal||'')}" placeholder="Buscar integrante o guardia…"><button class="btn">Buscar</button></form>${window.busquedaGlobal ? `<div class="premium-card"><strong>Integrantes encontrados</strong>${todas().filter(u=>u.nombre.toLocaleLowerCase('es').includes(window.busquedaGlobal)).map(u=>`<p>${esc(u.nombre)} · ${esc(nombreGuardia((est(u,hoyISO())||{}).g||'')||'Sin guardia')}</p>`).join('') || '<p class="muted">No se encontraron integrantes.</p>'}</div>` : ''}<div class="premium-card"><strong>Estado de cobertura · ${fechaCorta(f)}</strong><p>${faltantes.length ? 'Hay franjas sin cobertura detectadas: ' + faltantes.map(esc).join(', ') : 'No se detectan franjas descubiertas con la información actual.'}</p></div><h3>Equipos de hoy</h3><div class="premium-grid">${grupos}</div><h3>Agenda de guardias · próximos 14 días</h3><div class="lista">${agenda}</div><h3>Mi mes</h3>${vistas.mes().replace('<h2>Mi mes</h2>', '')}`;
+    <div class="lista" style="margin-top:12px">${[...datos.movimientos].sort((a, b) => b.desde.localeCompare(a.desde)).map(m => `<div class="item"><span>${esc(persona(m.persona).nombre)}: ${m.alta ? 'ingresa como ' + m.rol + ' en ' + nombreGuardia(m.guardia) : m.guardia === 'baja' ? 'baja' : m.rol + ' en ' + nombreGuardia(m.guardia)}<br><span class="muted">Desde ${fechaCorta(m.desde)} ${m.desde.slice(0, 4)}</span></span><button class="btn linea chico" data-mov-borrar="${m.id}">Borrar</button></div>`).join('') || '<div class="vacio">No hay cambios de personal.</div>'}</div>
+    <h3>Agenda de guardias · próximos 14 días</h3><div class="lista">${agenda}</div><h3>Mi mes</h3>${vistas.mes().replace('<h2>Mi mes</h2>', '')}</div>`;
   },
   notificaciones() {
     const items = [...datos.auditoria].sort((a,b)=>String(b.fecha||'').localeCompare(String(a.fecha||''))).slice(0,100);
@@ -519,27 +521,47 @@ function mostrarClima() {
   if (Date.now() - clima.hora < 30 * 60000) return;
   clima.hora = Date.now();
   const poner = t => { clima.texto = t; const e = $('#clima'); if (e) e.innerHTML = t; const b = $('#bv-clima'); if (b) b.innerHTML = alertaClima(); };
-  const fallo = t => { clima.hora = Date.now() - 29 * 60000; poner(t); };
+  const fallo = t => { clima.hora = Date.now() - 29 * 60000; if (!clima.texto.includes('class="dia"')) poner(t); }; // si ya había datos, se conservan
   if (!navigator.geolocation) return fallo('Este celular no permite ver la ubicación.');
   navigator.geolocation.getCurrentPosition(p => {
-    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.coords.latitude.toFixed(2)}&longitude=${p.coords.longitude.toFixed(2)}&current=temperature_2m&hourly=temperature_2m,precipitation_probability,weather_code,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max&timezone=auto&forecast_days=7`, { cache: 'no-store' })
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.coords.latitude.toFixed(2)}&longitude=${p.coords.longitude.toFixed(2)}&current=temperature_2m,weather_code,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,weather_code,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_gusts_10m_max&timezone=auto&forecast_days=7`, { cache: 'no-store' })
       .then(x => { if (!x.ok) throw 0; return x.json(); }).then(j => {
         const d = j.daily, n = Math.round;
         const cielo = c => c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c >= 95 ? '⛈️' : c >= 71 && c <= 77 ? '❄️' : '🌧️';
+        const tipo = c => c === 0 ? 'sol' : c <= 2 ? 'parcial' : c === 3 ? 'nube' : c <= 48 ? 'niebla' : c >= 95 ? 'tormenta' : c >= 71 && c <= 77 ? 'nieve' : 'lluvia';
+        const icono = c => `<span class="ico ${tipo(c)}" aria-hidden="true"><b>${cielo(c)}</b><i></i><i></i><i></i></span>`;
         const h = j.hourly, avisos = [], ahora = new Date().getHours();
+        const mojada = k => (h.precipitation_probability[k] || 0) >= 10 || h.weather_code[k] >= 51;
         const dias = d.time.map((f, i) => {
-          const dia = i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : fechaCorta(f), c = d.weather_code[i], ll = d.precipitation_probability_max[i] || 0;
-          if (c >= 95) avisos.push(`⛈️ Tormenta: ${dia}`); else if (ll >= 60) avisos.push(`🌧️ Lluvia: ${dia} (${ll}%)`);
+          const dia = i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : fechaCorta(f);
+          // Hoy solo cuenta las horas que faltan: el ícono y el texto salen de los mismos datos
           const horas = h.time.map((t, k) => ({ f: t.slice(0, 10), h: +t.slice(11, 13), k })).filter(x => x.f === f && (i > 0 || x.h >= ahora));
-          const tramos = horas.filter(x => h.precipitation_probability[x.k] >= 40).reduce((t, x) => { const u = t[t.length - 1]; if (u && u[1] === x.h) u[1]++; else t.push([x.h, x.h + 1]); return t; }, []);
-          const resumen = tramos.length ? 'Lluvia probable de ' + tramos.map(([a, b]) => `${a} a ${b} h`).join(' y de ') : 'Sin lluvias probables';
+          const c = horas.length ? Math.max(...horas.map(x => h.weather_code[x.k])) : d.weather_code[i];
+          const ll = horas.length ? Math.max(...horas.map(x => h.precipitation_probability[x.k] || 0)) : d.precipitation_probability_max[i] || 0;
+          const rafaga = n(d.wind_gusts_10m_max[i]);
+          if (c >= 95) avisos.push(`⛈️ Tormenta: ${dia} (${ll}%)`); else if (ll >= 60) avisos.push(`🌧️ Lluvia: ${dia} (${ll}%)`);
+          if (rafaga >= 60) avisos.push(`💨 Viento fuerte: ${dia} (ráfagas ${rafaga} km/h)`);
+          const tramos = horas.filter(x => mojada(x.k)).reduce((t, x) => { const u = t[t.length - 1]; if (u && u[1] === x.h) u[1]++; else t.push([x.h, x.h + 1]); return t; }, []);
+          const que = c >= 95 ? 'tormenta' : c >= 71 && c <= 77 ? 'nieve' : c >= 51 && c <= 57 ? 'llovizna' : 'lluvia';
+          const chance = ll >= 70 ? 'Muy probable' : ll >= 40 ? 'Probable' : ll >= 10 ? 'Poco probable' : 'Muy poco probable';
+          const resumen = tramos.length ? `${chance}: ${que} (${ll}%), de ${tramos.map(([a, b]) => `${a} a ${b} h`).join(' y de ')}` : 'Sin lluvias previstas';
           const filas = horas.map(x => `<tr class="${h.precipitation_probability[x.k] >= 40 ? 'llueve' : ''}"><td>${x.h} h</td><td>${cielo(h.weather_code[x.k])}</td><td>${n(h.temperature_2m[x.k])}°</td><td>${h.precipitation_probability[x.k] || 0}%</td><td>${n(h.wind_gusts_10m[x.k])}</td></tr>`).join('');
-          return `<details class="dia" data-dia="${f}" ${abiertos.has(f) ? 'open' : ''}><summary><span>${cielo(c)}</span><span><strong>${dia}</strong><small>${resumen}</small></span><b>${n(d.temperature_2m_min[i])}° / ${n(d.temperature_2m_max[i])}°</b></summary><p>Lluvia ${ll}% · ráfagas hasta ${n(d.wind_gusts_10m_max[i])} km/h</p><table><tr><th>Hora</th><th>Cielo</th><th>Temp.</th><th>Lluvia</th><th>Ráfagas km/h</th></tr>${filas}</table></details>`;
+          return `<details class="dia" data-dia="${f}" ${abiertos.has(f) ? 'open' : ''}><summary>${icono(c)}<span><strong>${dia}${rafaga >= 40 ? ' <em class="viento" title="Ventoso">💨</em>' : ''}</strong><small>${resumen}</small></span><b>${n(d.temperature_2m_min[i])}° / ${n(d.temperature_2m_max[i])}°</b></summary><p>Lluvia ${ll}% · ráfagas hasta ${rafaga} km/h</p><table><tr><th>Hora</th><th>Cielo</th><th>Temp.</th><th>Lluvia</th><th>Ráfagas km/h</th></tr>${filas}</table></details>`;
         });
-        poner((avisos.length ? `<div class="alerta">⚠️ ${avisos.join('<br>')}</div>` : '') + `<div class="ahora">${n(j.current.temperature_2m)}° <small>ahora · tocá un día para ver las horas</small></div>` + dias.join(''));
+        // Escena animada con el tiempo de este momento
+        const ya = j.current, t = tipo(ya.weather_code), viento = n(ya.wind_gusts_10m);
+        const gotas = t === 'lluvia' || t === 'tormenta' || t === 'nieve' ? Array.from({ length: 22 }, (_, i) => `<i class="gota" style="left:${(i * 41) % 100}%;animation-delay:-${(i * 137 % 100) / 100}s"></i>`).join('') : '';
+        const rafagas = viento >= 30 ? Array.from({ length: 4 }, (_, i) => `<i class="rafaga" style="top:${18 + i * 20}%;animation-delay:-${i * .45}s"></i>`).join('') : '';
+        const hora = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+        const nombres = { sol: 'Despejado', parcial: 'Algo nublado', nube: 'Nublado', niebla: 'Niebla', lluvia: 'Lloviendo', tormenta: 'Tormenta', nieve: 'Nieve' };
+        poner((avisos.length ? `<div class="alerta">⚠️ ${avisos.join('<br>')}</div>` : '') + `<div class="escena ${t}">${gotas}${rafagas}${icono(ya.weather_code)}<div class="ahora">${n(ya.temperature_2m)}° <small>${nombres[t]} · ráfagas ${viento} km/h</small></div></div><p class="muted actualizado">Actualizado ${hora}. Tocá un día para ver las horas.</p>` + dias.join(''));
       }).catch(() => fallo('No se pudo cargar el pronóstico.'));
   }, () => fallo('Permití la ubicación para ver el pronóstico.'), { timeout: 10000, maximumAge: 3600000 });
 }
+// Actualiza el pronóstico solo, con la app abierta o al volver a ella
+const refrescarClima = () => { if (yo && !document.hidden && $('#clima')) mostrarClima(); };
+setInterval(refrescarClima, 60000);
+document.addEventListener('visibilitychange', refrescarClima);
 let libre = false;
 const claveBio = () => 'bio_' + yo.id;
 const guardado = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -559,12 +581,121 @@ async function desbloquear() {
     libre = true; render();
   } catch (e) { aviso('No se pudo desbloquear'); }
 }
-/* ---------- service worker (sin aviso manual de actualización) ---------- */
-// El navegador gestiona el ciclo de vida del Service Worker automáticamente.
+/* ---------- actualización de la app ---------- */
+// El número de versión sale de index.html (script.js?v=NN). Para publicar una
+// versión nueva hay que poner ese mismo número en index.html y en version.json.
+const VERSION = new URL(document.currentScript.src).searchParams.get('v');
+const INTENTO = 'guardia-actualizando';
+
+const intentado = v => { try { return sessionStorage.getItem(INTENTO) === v; } catch (e) { return location.search.includes('act=' + v + '-'); } };
+
+async function instalarVersion(v) {
+  try { sessionStorage.setItem(INTENTO, v); } catch (e) { /* sin almacenamiento */ }
+  const limpiar = async () => {
+    if ('serviceWorker' in navigator) await Promise.all((await navigator.serviceWorker.getRegistrations()).map(r => r.unregister()));
+    if (window.caches) await Promise.all((await caches.keys()).filter(k => k.startsWith('guardia')).map(k => caches.delete(k)));
+    await Promise.all(['./', './index.html', `./script.js?v=${v}`, `./style.css?v=${v}`, './firebase-config.js'].map(u => fetch(u, { cache: 'reload' })));
+  };
+  // Como máximo 8 segundos: el aviso nunca se queda trabado en "Actualizando…"
+  try { await Promise.race([limpiar(), new Promise(ok => setTimeout(ok, 8000))]); } catch (e) { /* se recarga igual */ }
+  location.replace(`${location.pathname}?act=${v}-${Date.now()}`);
+}
+
+let avisoPendiente = true;
+async function buscarVersion() {
+  if (!VERSION || !location.protocol.startsWith('http')) return;
+  try {
+    const v = String((await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).version);
+    if (!(Number(v) > Number(VERSION))) { $('.nueva')?.remove(); return; }
+    if (intentado(v)) {
+      // Ya se intentó y siguen llegando los archivos anteriores: no insistir
+      if (avisoPendiente) aviso('La versión nueva todavía se está publicando. Probá en unos minutos.');
+      avisoPendiente = false;
+      return;
+    }
+    if ($('.nueva')) return;
+    const d = document.createElement('div'); d.className = 'nueva no-print';
+    d.innerHTML = '<span>Hay una versión nueva</span><button class="btn chico">Actualizar</button>';
+    d.querySelector('button').onclick = e => { e.target.disabled = true; e.target.textContent = 'Actualizando…'; instalarVersion(v); };
+    document.body.appendChild(d);
+  } catch (e) { /* sin conexión */ }
+}
+
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
   }, { once: true });
+}
+window.addEventListener('load', buscarVersion, { once: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) buscarVersion(); });
+
+/* ---------- animaciones ---------- */
+const quieto = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+let ultimaPantalla = '', ultimaVista = '';
+
+// Solo anima cuando cambia la pantalla, no cada vez que se sincronizan los datos
+function animarPantalla() {
+  const pantalla = [yo.id, vista, mesVisto].join('|'), cambioPestana = [yo.id, vista].join('|') !== ultimaVista;
+  if (pantalla === ultimaPantalla) return;
+  ultimaPantalla = pantalla; ultimaVista = [yo.id, vista].join('|');
+  if (quieto()) return;
+  if (cambioPestana) {
+    $('main')?.classList.add('entra');
+    $('nav button.on')?.classList.add('salta');
+    $('.reloj')?.classList.add('llena');
+  }
+  if (vista === 'mes') document.querySelectorAll('main > .medidor b').forEach(contar);
+}
+
+// Cuenta desde 0 hasta el valor que muestra el medidor
+function contar(el) {
+  const final = el.textContent, m = final.match(/\d+([.,]\d+)?/);
+  if (!m || !Number(m[0].replace(',', '.'))) return;
+  const meta = Number(m[0].replace(',', '.')), inicio = performance.now();
+  const paso = ahora => {
+    const p = Math.min(1, Math.max(0, (ahora - inicio) / 700));
+    if (p === 1) { el.textContent = final; return; }
+    const v = Math.floor(meta * (1 - (1 - p) ** 3) * 2) / 2;
+    el.textContent = final.replace(m[0], String(v).replace('.', m[1] ? m[1][0] : ','));
+    requestAnimationFrame(paso);
+  };
+  paso(inicio);
+}
+
+// Cálculo anual: se abre y se cierra suave, y queda como estaba al redibujar
+let anualAbierto = false;
+document.addEventListener('click', e => {
+  const s = e.target.closest('.solapa-anual summary');
+  if (!s) return;
+  e.preventDefault();
+  const d = s.parentElement;
+  if (d.dataset.moviendo) return;
+  const abrir = !d.open;
+  anualAbierto = abrir;
+  if (quieto() || !d.animate) { d.open = abrir; return; }
+  d.dataset.moviendo = '1';
+  const desde = d.offsetHeight;
+  if (abrir) d.open = true;
+  const hasta = abrir ? d.offsetHeight : s.offsetHeight + 2;
+  d.animate([{ height: desde + 'px' }, { height: hasta + 'px' }], { duration: 280, easing: 'ease' }).onfinish = () => {
+    d.open = abrir; delete d.dataset.moviendo;
+  };
+});
+
+// Brillo del botón de WhatsApp al tocarlo
+document.addEventListener('click', e => {
+  const b = e.target.closest('.btn-wa');
+  if (!b || quieto()) return;
+  b.classList.remove('brillo'); void b.offsetWidth; b.classList.add('brillo');
+}, true);
+
+// Tilde de confirmación al guardar horas
+function exito() {
+  $('.exito')?.remove();
+  const d = document.createElement('div'); d.className = 'exito no-print'; d.setAttribute('aria-hidden', 'true');
+  d.innerHTML = '<svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l8 8 15-17"/></svg>';
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 1300);
 }
 
 /* ---------- carteles ---------- */
@@ -598,20 +729,23 @@ function historial() {
   descargarPDF(csv, `mis-horas-${hoyISO()}.csv`, 'text/csv');
 }
 function render() {
-  if (!yo) { saludado = false; libre = false; login(); const u = $('[name="usuario"]'); if (u && !u.value) u.value = guardado('usuario') || ''; return; }
+  if (!yo) { saludado = false; libre = false; ultimaPantalla = ultimaVista = ''; anualAbierto = false; faltaSel.quien = faltaSel.fecha = ''; login(); const u = $('[name="usuario"]'); if (u && !u.value) u.value = guardado('usuario') || ''; return; }
   if (guardado(claveBio()) && !libre) {
     $('#app').innerHTML = `<div class="login"><div class="login-caja"><img src="icon-192.png" alt=""><h1>${esc(yo.nombre)}</h1><button class="btn ancho" data-desbloquear>Desbloquear con el celular</button><p><button class="btn linea ancho" data-salir>Entrar con contraseña</button></p></div></div>`;
     return;
   }
-  const menu = [['inicio', 'Inicio'], ['cargar', 'Cargar'], ['mes', 'Mi mes'], ['guardias', 'Guardias'], ['equipo', 'Equipo'], ['planilla', 'Planilla'], ['notificaciones', 'Avisos'], ['informes', 'Informes'], ['config', 'Más']];
+  const menu = [['inicio', 'Inicio'], ['cargar', 'Cargar'], ['mes', 'Mi mes'], ['guardias', 'Guardias'], ['planilla', 'Planilla'], ['notificaciones', 'Avisos'], ['informes', 'Informes'], ['config', 'Más']];
   const e = est(yo, hoyISO());
   $('#app').innerHTML = `<header><div><strong>${esc(yo.nombre)}</strong><small>${e ? e.rol === 'telefonista' ? 'telefonista' : `${e.rol}, guardia ${cuadrilla(e.g).zona}` : 'sin guardia hoy'}${NUBE ? '' : ' · sin conexión compartida'}<span id="sync"></span></small></div><button class="btn linea chico" data-salir>Salir</button></header>
     <main>${vistas[vista]()}</main><nav>${menu.map(([id, n]) => `<button data-vista="${id}" class="${id === vista ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONOS[id]}"/></svg>${n}</button>`).join('')}</nav>`;
   estadoSync();
   mostrarClima();
+  if (anualAbierto) { const d = $('.solapa-anual'); if (d) d.open = true; }
+  animarPantalla();
   if (!saludado) { saludado = true; setTimeout(bienvenida, 1500); }
   if (vista === 'cargar') completar('fecha');
-  if (vista === 'equipo') { actualizarFalta(); actualizarMov(); }
+  formTocado = false;
+  if (vista === 'guardias') { actualizarFalta(); actualizarMov(); }
 }
 
 /* ---------- Carga con horario automático ---------- */
@@ -656,16 +790,52 @@ function actualizarCarga() {
   }
   $('#previo').innerHTML = txt;
 }
+const faltaSel = { quien: '', fecha: '' };
+const sinTildes = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function coincidencias(q) {
+  const f = $('#f-busqueda [name=fecha]').value || hoyISO(), b = sinTildes(q.trim());
+  const lista = activos(f).filter(u => !b || sinTildes(u.nombre + ' ' + nombreGuardia(est(u, f).g)).includes(b));
+  // primero los que empiezan con lo escrito
+  return lista.sort((x, y) => sinTildes(y.nombre).startsWith(b) - sinTildes(x.nombre).startsWith(b) || x.nombre.localeCompare(y.nombre)).slice(0, 6);
+}
+function verSugerencias(mostrar) {
+  const caja = $('#sugerencias'), inp = $('#buscar-persona');
+  if (!caja) return;
+  const f = $('#f-busqueda [name=fecha]').value || hoyISO();
+  caja.hidden = !mostrar;
+  inp.setAttribute('aria-expanded', String(mostrar));
+  if (mostrar) caja.innerHTML = coincidencias(inp.value).map(u => `<button type="button" role="option" data-sug="${u.id}"><strong>${esc(u.nombre)}</strong><small>${esc(est(u, f).rol)} · ${esc(nombreGuardia(est(u, f).g))}</small></button>`).join('') || '<p class="muted">No hay nadie con ese nombre.</p>';
+}
+function elegirPersona(id) {
+  faltaSel.quien = id;
+  $('#buscar-persona').value = persona(id).nombre;
+  verSugerencias(false);
+  $('#buscar-persona').blur();
+  actualizarFalta();
+}
+
 function actualizarFalta() {
-  const d = Object.fromEntries(new FormData($('#f-falta')));
-  if (!d.fecha) return;
-  const r = reemplazos(persona(d.quien), d.fecha);
-  if (!r) return $('#res-falta').innerHTML = '<div class="previo">Esa persona no tiene turno ese día.</div>';
-  const n = l => l.map(u => esc(u.nombre)).join(', ') || 'nadie disponible';
-  const paso = (t, q) => `<div class="item"><div><strong>${t}</strong><div class="muted">${q}</div></div></div>`;
-  $('#res-falta').innerHTML = `<div class="previo">Turno a cubrir: <strong>${textoTurno(r.t)}</strong></div><div class="lista">
+  const caja = $('#res-falta');
+  if (!caja) return;
+  faltaSel.fecha = $('#f-busqueda [name=fecha]').value;
+  if (!faltaSel.quien || !faltaSel.fecha) return caja.innerHTML = '<p class="muted">Elegí una persona y la fecha para ver quién la cubre.</p>';
+  const u = persona(faltaSel.quien), f = faltaSel.fecha, e = est(u, f);
+  if (!e) return caja.innerHTML = `<div class="previo">${esc(u.nombre)} no está en la planilla en esa fecha.</div>`;
+  const ficha = `<p class="muted">${esc(u.nombre)}, ${esc(e.rol)} · ${esc(nombreGuardia(e.g))} · ${fechaCorta(f)}</p>`;
+  const r = reemplazos(u, f);
+  if (!r) return caja.innerHTML = `${ficha}<div class="previo">No hace falta cubrir: ese día figura como <strong>${esc(textoTurno(turnoProgramado(u, f)))}</strong>.</div>`;
+  const n = l => l.map(x => esc(x.nombre)).join(', ') || 'nadie disponible';
+  const paso = (t, q) => `<div class="item"><div><strong>${t}</strong><div>${q}</div></div></div>`;
+  let antes = r.antes, despues = r.despues;
+  if (r.rural) { // rurales: se reparte entre los urbanos que están de turno en ese horario
+    const pares = activos(f).filter(x => x.id !== u.id && est(x, f).rol === e.rol);
+    antes = pares.filter(x => turno(x, f) === (r.t === 8 ? 6 : 12));
+    despues = pares.filter(x => turno(x, f) === (r.t === 8 ? 12 : 18));
+  }
+  caja.innerHTML = `${ficha}<div class="previo">Turno a cubrir: <strong>${textoTurno(r.t)}</strong></div><div class="lista cubre">
     ${paso('1. El cruzado', n(r.cruzado))}
-    ${r.rural ? paso('2. Repartir 3 h y 3 h', 'Con quienes estén de turno. Lo acuerdan entre ustedes.') : paso('2. Repartir 3 h y 3 h', `Se queda hasta las ${hh(r.t + 3)}: ${n(r.antes)}<br>Entra a las ${hh(r.t + 3)}: ${n(r.despues)}`)}
+    ${paso('2. Repartir 3 h y 3 h', `De ${hh(r.t)} a ${hh(r.t + 3)}: ${n(antes)}<br>De ${hh(r.t + 3)} a ${hh(r.t + 6)}: ${n(despues)}`)}
     ${paso('3. Última opción, quien está de franco', n(r.francos))}</div>`;
 }
 function actualizarMov() {
@@ -855,7 +1025,7 @@ if (NUBE) auth.onAuthStateChanged(user => {
 document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target, d = Object.fromEntries(new FormData(f));
-  if (f.id === 'f-busqueda') { const q = String(d.q || '').trim().toLocaleLowerCase('es'); window.busquedaGlobal = q; vista = 'guardias'; render(); return; }
+  if (f.id === 'f-busqueda') { const u = coincidencias($('#buscar-persona').value)[0]; if (u) elegirPersona(u.id); return; }
   if (f.id === 'f-login') {
     const usuario = d.usuario.trim().toLowerCase();
     try { localStorage.setItem('usuario', usuario); } catch (e) {}
@@ -882,7 +1052,7 @@ document.addEventListener('submit', e => {
     agregar('horarios', h);
     if (NUBE) datos.horarios = [...datos.horarios.filter(x => x.id !== id), h];
     if (d.motivo === 'extras') agregar('registros', { persona: yo.id, fecha, tipo: 'cobertura', horario: id, turno: t, entrada: hh(t), salida: hh(t + 6), motivo: 'Guardia en extras' });
-    aviso('Horario guardado');
+    aviso('Horario guardado'); exito();
   } else if (f.id === 'f-carga') {
     const r = leerCarga(), mes = periodo(r.fecha);
     if (cerrado(yo.id, mes)) return aviso('Ese mes está cerrado');
@@ -902,7 +1072,7 @@ document.addEventListener('submit', e => {
       if (!c.h50 && !c.h100) return aviso('Con ese horario no hay horas extras');
       if (datos.registros.some(x => x.persona === yo.id && x.fecha === r.fecha && x.tipo === r.tipo && x.entrada === r.entrada)) return aviso('Ese registro ya está cargado');
     }
-    agregar('registros', r); vista = 'mes'; mesVisto = mes; aviso('Registro guardado');
+    agregar('registros', r); vista = 'mes'; mesVisto = mes; aviso('Registro guardado'); exito();
   } else if (f.id === 'f-vac') {
     if (d.titular === d.cubre) return aviso('Elegí otra persona para cubrir');
     if (d.hasta < d.desde) return aviso('La fecha "Hasta" es anterior a "Desde"');
@@ -974,10 +1144,20 @@ document.addEventListener('click', async e => {
   render();
   if (d.vista === 'planilla') { const h = $('.hoy-fila'); if (h) h.scrollIntoView({ block: 'center' }); }
 });
+document.addEventListener('input', e => {
+  if (e.target.closest('main form')) formTocado = true;
+  if (e.target.id === 'buscar-persona') { faltaSel.quien = ''; verSugerencias(true); actualizarFalta(); }
+});
+document.addEventListener('focusin', e => { if (e.target.id === 'buscar-persona') { e.target.select(); verSugerencias(true); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-sug]');
+  if (b) return elegirPersona(b.dataset.sug);
+  if (!e.target.closest('.buscador')) verSugerencias(false);
+});
 document.addEventListener('change', e => {
   if (e.target.name === 'modo') actualizarCarga();
   else if (e.target.closest('#f-carga')) ['fecha', 'turno', 'parte'].includes(e.target.name) ? completar(e.target.name) : actualizarCarga();
-  if (e.target.closest('#f-falta')) actualizarFalta();
+  if (e.target.closest('#f-busqueda') && e.target.name === 'fecha') actualizarFalta();
   if (e.target.closest('#f-mov')) actualizarMov();
   if (e.target.id === 'sel-mes' || e.target.id === 'sel-anio') {
     const n = $('#sel-anio').value + '-' + $('#sel-mes').value;
