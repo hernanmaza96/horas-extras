@@ -250,16 +250,20 @@ function historialFrancos(id) {
     return { fecha: r.fecha, horarios: delDia.map(x => `${x.entrada} a ${x.salida}`).join(' y '), causa: [...new Set(delDia.map(x => horasDe(x).causa))].join('. '), usado: null };
   });
   const sinOrigen = [];
-  let libre = 0;
+  let libre = 0, previos = francosPrevios(id);
   mios.filter(r => r.tipo === 'retiro').forEach(r => {
-    for (let i = 0; i < calcular(r).francosUsados; i++) ganados[libre] ? ganados[libre++].usado = r.fecha : sinOrigen.push(r.fecha);
+    for (let i = 0; i < calcular(r).francosUsados; i++) previos ? previos-- : ganados[libre] ? ganados[libre++].usado = r.fecha : sinOrigen.push(r.fecha);
   });
   return { ganados, sinOrigen };
 }
+// Francos que el usuario ya tenía antes de usar la app (los carga a mano)
+const idFrancosPrevios = id => `francos_${id}`;
+const francosPrevios = id => (datos.cierres.find(c => c.id === idFrancosPrevios(id)) || {}).cantidad || 0;
 function totales(id, mes, rango = null) {
   const s = { h50: 0, h100: 0, saldo: 0, usado: 0, francos: 0, francosUsados: 0 };
   datos.registros.filter(r => r.persona === id && (rango ? dentroRango(r.fecha, rango) : (!mes || enPer(r.fecha, mes))))
     .forEach(r => { const c = calcular(r); for (const k in s) s[k] += c[k]; });
+  if (!mes && !rango) s.francos += francosPrevios(id); // solo en el saldo total, no en un período
   return s;
 }
 function guardarPeriodo() {
@@ -388,9 +392,11 @@ function solapaFrancos() {
   const fila = (titulo, detalle, estado, clase) => `<div class="item"><div><strong>${titulo}</strong><div class="muted">${detalle}</div></div><span class="estado ${clase}">${estado}</span></div>`;
   const filas = [...ganados].reverse().map(g => fila(fechaLarga(g.fecha), `${g.horarios}<br>${g.causa}`, g.usado ? `Usado el ${fechaLarga(g.usado)}` : 'Disponible', g.usado ? 'usado' : 'aprobada'))
     .concat(sinOrigen.map(f => fila(fechaLarga(f), 'Franco usado sin uno ganado que lo respalde', 'Usado', 'rechazada')));
-  return `<details class="solapa-anual solapa-francos"><summary><span>Ver mis francos</span><i>⌄</i></summary><div class="francos">
-    <p class="francos-saldo"><strong>${nFrancos(Math.max(0, s.francos - s.francosUsados))}</strong> disponible${s.francos - s.francosUsados === 1 ? '' : 's'} · Horas franco: <strong>${fmt(s.saldo - s.usado)}</strong></p>
-    ${filas.join('') || '<div class="vacio">Todavía no ganaste francos compensatorios.</div>'}</div></details>`;
+  const disp = Math.max(0, s.francos - s.francosUsados), previos = francosPrevios(yo.id);
+  return `<div class="medidor"><div><b>${disp}</b><span>${disp === 1 ? 'disponible' : 'disponibles'}</span></div><div><b>${s.francosUsados}</b><span>${s.francosUsados === 1 ? 'usado' : 'usados'}</span></div><div><b>${fmt(s.saldo - s.usado)}</b><span>horas franco</span></div></div>
+    <p class="muted" style="margin-top:8px">Anteriores: ${previos} · Ganados en la app: ${ganados.length}</p>
+    <details class="solapa-anual solapa-francos"><summary><span>Cargar francos anteriores</span><i>⌄</i></summary><form id="f-francos" style="padding:14px"><label>Francos que ya tenías (sin contar los del historial)<input type="number" name="cantidad" min="0" max="365" step="1" inputmode="numeric" value="${previos}" required></label><button class="btn">Guardar francos</button></form></details>
+    <h3>Historial</h3><div class="lista">${filas.join('') || '<div class="vacio">Todavía no ganaste francos compensatorios.</div>'}</div>`;
 }
 function filaRegistro(r) {
   const c = calcular(r);
@@ -458,15 +464,17 @@ const vistas = {
     const rangoHoras = rangoPersonal(yo.id, mesVisto);
     const t = totales(yo.id, mesVisto, rangoHoras), c = cerrado(yo.id, mesVisto);
     const l = datos.registros.filter(r => r.persona === yo.id && dentroRango(r.fecha, rangoHoras)).sort((a, b) => b.fecha.localeCompare(a.fecha));
-    return `<h2>Mi mes</h2>${selectorMes()}<div class="medidor"><div><b>${fmt(t.h50)}</b><span>al 50%</span></div><div><b>${fmt(t.h100)}</b><span>al 100%</span></div>${celdaFranco(t.francos, t.saldo, t.francos === 1 ? ' ganado' : ' ganados')}</div>
+    return `<h2>Mi mes</h2>${selectorMes()}<div class="medidor" style="grid-template-columns:repeat(2,1fr)"><div><b>${fmt(t.h50)}</b><span>al 50%</span></div><div><b>${fmt(t.h100)}</b><span>al 100%</span></div></div>
     <p style="margin-top:12px"><button class="btn-wa" data-whatsapp><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 2 17.7L.5 23.5l6-1.6A11.8 11.8 0 0 0 20.5 3.5ZM12 21a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.5.9.9-3.4-.2-.4A9.8 9.8 0 1 1 12 21Zm5.4-7.3c-.3-.2-1.7-.9-2-.9s-.5-.2-.7.2-.8.9-.9 1.1-.3.2-.6.1a8 8 0 0 1-2.4-1.5 9 9 0 0 1-1.7-2.1c-.2-.3 0-.5.1-.6l.5-.6c.2-.2.2-.4.3-.5.1-.2 0-.4 0-.6s-.7-1.7-1-2.3c-.2-.5-.5-.4-.7-.4h-.6c-.2 0-.6.1-.9.4s-1.2 1.2-1.2 2.8 1.2 3.2 1.4 3.4a11 11 0 0 0 4.3 3.8c.6.3 1.1.5 1.5.6.6.2 1.2.2 1.6.1.5-.1 1.7-.7 2-1.4.2-.7.2-1.3.2-1.4s-.2-.2-.5-.4Z"/></svg><span>Compartir resumen por WhatsApp</span></button></p>
     <section class="periodo-bloque"><div class="periodo-cabecera"><span>Período de horas</span><strong>${fechaCorta(rangoHoras.desde)} – ${fechaCorta(rangoHoras.hasta)}</strong></div><form id="f-periodo" class="periodo-form"><label>Desde<input type="date" name="desde" value="${rangoHoras.desde}" required></label><label>Hasta<input type="date" name="hasta" value="${rangoHoras.hasta}" required></label><button class="btn periodo-guardar" type="button" data-guardar-periodo>Guardar período</button></form><p class="muted">Modificá las fechas para ajustar qué registros se incluyen en el resumen.</p></section>
-    <details class="solapa-anual"><summary><span>Ver cálculo anual ${mesVisto.slice(0, 4)}</span><i>⌄</i></summary>${(() => { const a = totales(yo.id, mesVisto.slice(0, 4)), s = totales(yo.id); return `<div class="medidor"><div><b>${fmt(a.h50)}</b><span>al 50%</span></div><div><b>${fmt(a.h100)}</b><span>al 100%</span></div>${celdaFranco(s.francos - s.francosUsados, s.saldo - s.usado, ' de saldo')}</div>`; })()}</details>
-    ${solapaFrancos()}
+    <details class="solapa-anual"><summary><span>Ver cálculo anual ${mesVisto.slice(0, 4)}</span><i>⌄</i></summary>${(() => { const a = totales(yo.id, mesVisto.slice(0, 4)); return `<div class="medidor" style="grid-template-columns:repeat(2,1fr)"><div><b>${fmt(a.h50)}</b><span>al 50%</span></div><div><b>${fmt(a.h100)}</b><span>al 100%</span></div></div>`; })()}</details>
     <h3>Calendario</h3>${leyenda()}${calendario}
     <h3>Registros</h3><div class="lista">${l.map(filaRegistro).join('') || '<div class="vacio">No hay registros este mes. Cargá el primero desde "Cargar".</div>'}</div>
     <p style="margin-top:14px"><button class="btn ${c ? 'linea' : ''}" data-cierre>${c ? 'Reabrir mes' : 'Cerrar mes'}</button>${c ? ' <button class="btn" data-pdf>Descargar PDF</button>' : ''} <button class="btn linea" data-historial>Descargar mi historial</button></p>
     <p class="muted">${c ? 'Mes cerrado: no se puede modificar.' : 'Al cerrarlo ya no se pueden agregar ni borrar registros.'}</p>`;
+  },
+  francos() {
+    return `<h2>Francos</h2>${solapaFrancos()}`;
   },
   planilla() {
     const [a, m] = mesVisto.split('-').map(Number), dias = new Date(a, m, 0).getDate();
@@ -562,6 +570,7 @@ function editar(id) {
   actualizarDocumento('registros', id, n); aviso('Registro corregido');
 }
 const ICONOS = {
+  francos: 'M5 3h14v18l-7-4-7 4z',
   inicio: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', cargar: 'M12 5v14M5 12h14', mes: 'M4 6h16v15H4zM4 10h16M8 3v5M16 3v5',
   planilla: 'M3 4h18v16H3zM3 10h18M3 15h18M9 4v16', equipo: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 010 7M18 15c2.5.5 4 2.5 4 6',
   guardias: 'M7 3v3m10-3v3M4 9h16M5 5h14v16H5z', personal: 'M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m8-10a4 4 0 100-8 4 4 0 000 8zm8-1a4 4 0 010 8m2 2h2v-2a4 4 0 00-3-3.87', horas: 'M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z', notificaciones: 'M18 8a6 6 0 00-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4', informes: 'M4 3h12l4 4v14H4zM16 3v5h4M8 13h8M8 17h8', config: 'M12 8a4 4 0 100 8 4 4 0 000-8zm0-6v3m0 14v3m10-10h-3M5 12H2m17.07-7.07-2.12 2.12M7.05 16.95l-2.12 2.12m14.14 0-2.12-2.12M7.05 7.05 4.93 4.93'
@@ -797,7 +806,7 @@ function render() {
     $('#app').innerHTML = `<div class="login"><div class="login-caja"><img src="icon-192.png" alt=""><h1>${esc(yo.nombre)}</h1><button class="btn ancho" data-desbloquear>Desbloquear con el celular</button><p><button class="btn linea ancho" data-salir>Entrar con contraseña</button></p></div></div>`;
     return;
   }
-  const menu = [['inicio', 'Inicio'], ['cargar', 'Cargar'], ['mes', 'Mi mes'], ['guardias', 'Guardias'], ['planilla', 'Planilla'], ['notificaciones', 'Avisos'], ['informes', 'Informes'], ['config', 'Más']];
+  const menu = [['inicio', 'Inicio'], ['cargar', 'Cargar'], ['mes', 'Mi mes'], ['francos', 'Francos'], ['guardias', 'Guardias'], ['planilla', 'Planilla'], ['notificaciones', 'Avisos'], ['informes', 'Informes'], ['config', 'Más']];
   const e = est(yo, hoyISO());
   $('#app').innerHTML = `<header><div><strong>${esc(yo.nombre)}</strong><small>${e ? e.rol === 'telefonista' ? 'telefonista' : `${e.rol}, guardia ${cuadrilla(e.g).zona}` : 'sin guardia hoy'}${NUBE ? '' : ' · sin conexión compartida'}<span id="sync"></span></small></div><button class="btn linea chico" data-salir>Salir</button></header>
     <main>${vistas[vista]()}</main><nav>${menu.map(([id, n]) => `<button data-vista="${id}" class="${id === vista ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONOS[id]}"/></svg>${n}</button>`).join('')}</nav>`;
@@ -1100,6 +1109,13 @@ document.addEventListener('submit', e => {
   if (f.id === 'f-clave') {
     if (NUBE) return auth.currentUser.updatePassword(d.clave).then(() => aviso('Contraseña cambiada')).catch(() => aviso('Salí, volvé a ingresar e intentá de nuevo'));
     datos.claves[yo.id] = d.clave; guardarLocal(); f.reset(); return aviso('Contraseña cambiada');
+  }
+  if (f.id === 'f-francos') {
+    const cantidad = Number(f.elements.cantidad.value), id = idFrancosPrevios(yo.id);
+    if (!Number.isInteger(cantidad) || cantidad < 0) return aviso('Poné un número entero de francos');
+    if (datos.cierres.some(c => c.id === id)) actualizarDocumento('cierres', id, { cantidad });
+    else agregar('cierres', { id, cantidad });
+    aviso('Francos guardados'); render(); return;
   }
   if (f.id === 'f-horario') {
     const fecha = d.fecha, t = +d.turno, id = yo.id + '_' + fecha;
