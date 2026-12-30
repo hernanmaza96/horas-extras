@@ -178,36 +178,70 @@ function cuadrillaEsRural(t) { return t === 8 || t === 16; }
 const minutos = s => +s.slice(0, 2) * 60 + +s.slice(3);
 const redondear = m => Math.floor(m / 60) + (m % 60 >= 45 ? 1 : m % 60 >= 20 ? .5 : 0);
 
-function calcular(r) {
-  const res = { h50: 0, h100: 0, saldo: 0, usado: 0 };
-  if (r.tipo === 'retiro') { res.usado = r.horas; return res; }
-  if (r.tipo === 'licencia') return res;
+// Dos cosas distintas: si en el día trabajás menos de 2 h en franco son horas franco (se miden en horas);
+// desde 2 h es 1 franco compensatorio (se cuenta por cantidad, no en horas)
+const MINIMO_FRANCO = 2;
+const nFrancos = n => `${n} ${n === 1 ? 'franco compensatorio' : 'francos compensatorios'}`;
+const celdaFranco = (francos, horas, extra = '') => `<div><b>${francos}</b><span>${francos === 1 ? 'franco comp.' : 'francos comp.'}${extra}<br>Horas franco: ${fmt(horas)}</span></div>`;
+
+// Horas de un registro. "franco" = horas trabajadas que dan franco compensatorio
+function horasDe(r) {
+  const res = { h50: 0, h100: 0, franco: 0 };
   const u = persona(r.persona), t = turno(u, r.fecha);
-  const franco = (r.horario ? turnoSinCambios(u, r.fecha) : t) === 'F';
-  const saleDeFranco = !franco && turno(u, iso(num(r.fecha) + 1)) === 'F';
+  const enFranco = (r.horario ? turnoSinCambios(u, r.fecha) : t) === 'F';
   const duracion = (minutos(r.salida) - minutos(r.entrada) + 1440) % 1440;
-  if (franco) { res.h100 = redondear(duracion); return res; }
-  let extra, despues;
+  // Venir en el franco: todo al 100% y suma franco
+  if (enFranco) { res.h100 = res.franco = redondear(duracion); return res; }
+  if (typeof t !== 'number') return res;
+  const saleDeFranco = turno(u, iso(num(r.fecha) + 1)) === 'F';
+  // Al volver del franco, lo trabajado antes de la hora del turno propio todavía es franco
+  const volvioDeFranco = turno(u, iso(num(r.fecha) - 1)) === 'F';
+  let antes = 0;
+  if (volvioDeFranco && minutos(r.entrada) < t * 60) antes = Math.min(duracion, t * 60 - minutos(r.entrada));
+  let desde, largo, despues;
   if (r.tipo === 'cobertura') {
-    extra = redondear(duracion);
-    despues = typeof t === 'number' && minutos(r.entrada) === ((t + 6) % 24) * 60;
+    desde = minutos(r.entrada) + antes; largo = duracion - antes;
+    despues = minutos(r.entrada) === ((t + 6) % 24) * 60;
   } else {
-    if (typeof t !== 'number') return res;
     const dif = ((minutos(r.salida) - (t + 6) * 60) % 1440 + 2160) % 1440 - 720;
-    extra = redondear(Math.max(0, dif));
+    desde = (t + 6) * 60; largo = Math.max(0, dif);
     despues = true;
   }
-  if (saleDeFranco && despues) { res.h100 = extra; res.saldo = extra; return res; }
+  const previo = redondear(antes), extra = redondear(largo);
+  res.h100 = previo; res.franco = previo;
+  // Pasarse del turno entrando en el franco
+  if (saleDeFranco && despues) { res.h100 += extra; res.franco += extra; return res; }
   // De 21 a 06 siempre al 100
-  const desde = r.tipo === 'cobertura' ? minutos(r.entrada) : (t + 6) * 60;
-  const largo = r.tipo === 'cobertura' ? duracion : (minutos(r.salida) - desde % 1440 + 1440) % 1440;
   let noche = 0;
   if (extra) for (let i = 0; i < largo; i++) { const m = (desde + i) % 1440; if (m >= 1260 || m < 360) noche++; }
-  res.h100 = Math.min(extra, redondear(noche)); res.h50 = extra - res.h100;
+  const alCien = Math.min(extra, redondear(noche));
+  res.h100 += alCien; res.h50 = extra - alCien;
+  return res;
+}
+function calcular(r) {
+  // saldo y usado = horas franco; francos y francosUsados = cantidad de francos compensatorios
+  const res = { h50: 0, h100: 0, saldo: 0, usado: 0, francos: 0, francosUsados: 0 };
+  if (r.tipo === 'retiro') {
+    // los retiros anteriores solo guardaban horas: 6 h era un franco entero
+    res.francosUsados = r.francos ?? (r.horas >= 6 ? 1 : 0);
+    res.usado = r.francos === undefined && res.francosUsados ? 0 : r.horas || 0;
+    return res;
+  }
+  if (r.tipo === 'licencia') return res;
+  const h = horasDe(r);
+  res.h50 = h.h50; res.h100 = h.h100;
+  if (!h.franco) return res;
+  // Se junta todo lo del mismo día: como máximo un franco por día
+  const otros = datos.registros.filter(x => x !== r && (!r.id || x.id !== r.id) && x.persona === r.persona && x.fecha === r.fecha && (x.tipo === 'turno' || x.tipo === 'cobertura'))
+    .map(x => ({ x, h: horasDe(x).franco })).filter(o => o.h);
+  const antes = r.id ? otros.filter(o => o.x.entrada < r.entrada || (o.x.entrada === r.entrada && o.x.id < r.id)) : otros;
+  const suma = lista => lista.reduce((n, o) => n + o.h, 0);
+  if (suma(otros) + h.franco < MINIMO_FRANCO) res.saldo = h.franco;
+  else if (r.id ? !antes.length : suma(otros) < MINIMO_FRANCO) res.francos = 1;
   return res;
 }
 function totales(id, mes, rango = null) {
-  const s = { h50: 0, h100: 0, saldo: 0, usado: 0 };
+  const s = { h50: 0, h100: 0, saldo: 0, usado: 0, francos: 0, francosUsados: 0 };
   datos.registros.filter(r => r.persona === id && (rango ? dentroRango(r.fecha, rango) : (!mes || enPer(r.fecha, mes))))
     .forEach(r => { const c = calcular(r); for (const k in s) s[k] += c[k]; });
   return s;
@@ -335,7 +369,7 @@ function login() {
 function filaRegistro(r) {
   const c = calcular(r);
   const titulo = r.tipo === 'retiro' ? 'Franco compensatorio' : r.tipo === 'licencia' ? 'Licencia médica' : r.tipo === 'cobertura' ? `Cubrí ${r.cubre ? 'a ' + esc(persona(r.cubre).nombre) : 'una guardia'}` : 'Mi turno';
-  const horas = r.tipo === 'retiro' ? `−${fmt(c.usado)}` : r.tipo === 'licencia' ? `${num(r.hasta) - num(r.fecha) + 1} d` : [c.h50 ? `${fmt(c.h50)} 50%` : '', c.h100 ? `${fmt(c.h100)} 100%` : ''].filter(Boolean).join('<br>') || '0 h';
+  const horas = r.tipo === 'retiro' ? (c.francosUsados ? `−${c.francosUsados} franco` : `−${fmt(c.usado)} franco`) : r.tipo === 'licencia' ? `${num(r.hasta) - num(r.fecha) + 1} d` : [c.h50 ? `${fmt(c.h50)} 50%` : '', c.h100 ? `${fmt(c.h100)} 100%` : '', c.francos ? `+${c.francos} franco` : '', c.saldo ? `+${fmt(c.saldo)} franco` : ''].filter(Boolean).join('<br>') || '0 h';
   return `<div class="item"><div><strong>${titulo}</strong>
     <div class="muted">${fechaCorta(r.fecha)}${r.hasta ? ' al ' + fechaCorta(r.hasta) : ''}${r.entrada ? `, de ${r.entrada} a ${r.salida}` : ''}${r.motivo ? '. ' + esc(r.motivo) : ''}</div>
     ${cerrado(r.persona, periodo(r.fecha)) ? '' : `<div class="acciones"><button class="btn linea chico" data-editar="${r.id}">Editar</button> <button class="btn chico peligro" data-borrar="${r.id}">Borrar</button></div>`}
@@ -357,7 +391,7 @@ const vistas = {
       <div class="escala"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
       <p class="muted">Próxima guardia: ${(() => { for (let i = 1; i < 40; i++) { const d = iso(num(f) + i), x = turno(yo, d); if (typeof x === 'number') return `${fechaCorta(d)}, ${textoTurno(x)}`; } return 'sin datos'; })()}</p>
       <p class="muted">Próximo franco: ${franco ? fechaCorta(franco) : 'sin datos'}</p></section>
-    <div class="medidor"><div><b>${fmt(m.h50)}</b><span>al 50% este mes</span></div><div><b>${fmt(m.h100)}</b><span>al 100% este mes</span></div><div><b>${fmt(s.saldo - s.usado)}</b><span>saldo franco</span></div></div>
+    <div class="medidor"><div><b>${fmt(m.h50)}</b><span>al 50% este mes</span></div><div><b>${fmt(m.h100)}</b><span>al 100% este mes</span></div>${celdaFranco(s.francos - s.francosUsados, s.saldo - s.usado)}</div>
     ${+f.slice(8) >= corte(+f.slice(5, 7)) - 5 && +f.slice(8) <= corte(+f.slice(5, 7)) && !cerrado(yo.id, periodo(f)) ? `<p class="previo">El ${corte(+f.slice(5, 7))} cierran las horas extras: revisá las tuyas y cerrá el período en “Mi mes”.</p>` : ''}
     <h3>Pronóstico de 7 días</h3><div id="clima"></div>
     <h3>Próximos días</h3><div class="lista">${[1, 2, 3, 4, 5, 6, 7].map(i => iso(num(f) + i)).map(d => `<div class="item"><span>${fechaCorta(d)}</span><strong>${textoTurno(turno(yo, d))}</strong></div>`).join('')}</div>
@@ -383,7 +417,7 @@ const vistas = {
         <div class="fila">${selHora('en', 'Entrada')}${selHora('sa', 'Salida')}</div>
         <div class="rapidos" data-propio><span>Me pasé</span>${[[30, '30 min'], [60, '1 h'], [90, '1 h 30']].map(([m, t]) => `<button type="button" class="btn linea chico" data-mas="${m}">+${t}</button>`).join('')}</div>
       </div>
-      <label data-solo="retiro">Horas de tu saldo que usás (6 h es el día entero)<input type="number" name="horas" value="6" min="0.5" max="6" step="0.5" inputmode="decimal"></label>
+      <div data-solo="retiro"><label>Qué usás<select name="uso"><option value="franco">1 franco compensatorio</option><option value="horas">Horas franco</option></select></label><label data-uso-horas>Cuántas horas franco usás<input type="number" name="horas" value="1" min="0.5" max="6" step="0.5" inputmode="decimal"></label></div>
       <label>Motivo<input name="motivo" maxlength="120" placeholder="Ej.: reclamo en curso"></label>
       <div class="previo" id="previo"></div>
       <button class="btn ancho">Guardar registro</button></form>`;
@@ -398,10 +432,10 @@ const vistas = {
     const rangoHoras = rangoPersonal(yo.id, mesVisto);
     const t = totales(yo.id, mesVisto, rangoHoras), c = cerrado(yo.id, mesVisto);
     const l = datos.registros.filter(r => r.persona === yo.id && dentroRango(r.fecha, rangoHoras)).sort((a, b) => b.fecha.localeCompare(a.fecha));
-    return `<h2>Mi mes</h2>${selectorMes()}<div class="medidor"><div><b>${fmt(t.h50)}</b><span>al 50%</span></div><div><b>${fmt(t.h100)}</b><span>al 100%</span></div><div><b>${fmt(t.saldo)}</b><span>franco ganado</span></div></div>
+    return `<h2>Mi mes</h2>${selectorMes()}<div class="medidor"><div><b>${fmt(t.h50)}</b><span>al 50%</span></div><div><b>${fmt(t.h100)}</b><span>al 100%</span></div>${celdaFranco(t.francos, t.saldo, t.francos === 1 ? ' ganado' : ' ganados')}</div>
     <p style="margin-top:12px"><button class="btn-wa" data-whatsapp><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5A11.8 11.8 0 0 0 2 17.7L.5 23.5l6-1.6A11.8 11.8 0 0 0 20.5 3.5ZM12 21a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.5.9.9-3.4-.2-.4A9.8 9.8 0 1 1 12 21Zm5.4-7.3c-.3-.2-1.7-.9-2-.9s-.5-.2-.7.2-.8.9-.9 1.1-.3.2-.6.1a8 8 0 0 1-2.4-1.5 9 9 0 0 1-1.7-2.1c-.2-.3 0-.5.1-.6l.5-.6c.2-.2.2-.4.3-.5.1-.2 0-.4 0-.6s-.7-1.7-1-2.3c-.2-.5-.5-.4-.7-.4h-.6c-.2 0-.6.1-.9.4s-1.2 1.2-1.2 2.8 1.2 3.2 1.4 3.4a11 11 0 0 0 4.3 3.8c.6.3 1.1.5 1.5.6.6.2 1.2.2 1.6.1.5-.1 1.7-.7 2-1.4.2-.7.2-1.3.2-1.4s-.2-.2-.5-.4Z"/></svg><span>Compartir resumen por WhatsApp</span></button></p>
     <section class="periodo-bloque"><div class="periodo-cabecera"><span>Período de horas</span><strong>${fechaCorta(rangoHoras.desde)} – ${fechaCorta(rangoHoras.hasta)}</strong></div><form id="f-periodo" class="periodo-form"><label>Desde<input type="date" name="desde" value="${rangoHoras.desde}" required></label><label>Hasta<input type="date" name="hasta" value="${rangoHoras.hasta}" required></label><button class="btn periodo-guardar" type="button" data-guardar-periodo>Guardar período</button></form><p class="muted">Modificá las fechas para ajustar qué registros se incluyen en el resumen.</p></section>
-    <details class="solapa-anual"><summary><span>Ver cálculo anual ${mesVisto.slice(0, 4)}</span><i>⌄</i></summary>${(() => { const a = totales(yo.id, mesVisto.slice(0, 4)), s = totales(yo.id); return `<div class="medidor"><div><b>${fmt(a.h50)}</b><span>al 50%</span></div><div><b>${fmt(a.h100)}</b><span>al 100%</span></div><div><b>${fmt(s.saldo - s.usado)}</b><span>saldo franco</span></div></div>`; })()}</details>
+    <details class="solapa-anual"><summary><span>Ver cálculo anual ${mesVisto.slice(0, 4)}</span><i>⌄</i></summary>${(() => { const a = totales(yo.id, mesVisto.slice(0, 4)), s = totales(yo.id); return `<div class="medidor"><div><b>${fmt(a.h50)}</b><span>al 50%</span></div><div><b>${fmt(a.h100)}</b><span>al 100%</span></div>${celdaFranco(s.francos - s.francosUsados, s.saldo - s.usado, ' de saldo')}</div>`; })()}</details>
     <h3>Calendario</h3>${leyenda()}${calendario}
     <h3>Registros</h3><div class="lista">${l.map(filaRegistro).join('') || '<div class="vacio">No hay registros este mes. Cargá el primero desde "Cargar".</div>'}</div>
     <p style="margin-top:14px"><button class="btn ${c ? 'linea' : ''}" data-cierre>${c ? 'Reabrir mes' : 'Cerrar mes'}</button>${c ? ' <button class="btn" data-pdf>Descargar PDF</button>' : ''} <button class="btn linea" data-historial>Descargar mi historial</button></p>
@@ -655,7 +689,8 @@ function contar(el) {
   const paso = ahora => {
     const p = Math.min(1, Math.max(0, (ahora - inicio) / 700));
     if (p === 1) { el.textContent = final; return; }
-    const v = Math.floor(meta * (1 - (1 - p) ** 3) * 2) / 2;
+    const escalon = Number.isInteger(meta) ? 1 : 2;
+    const v = Math.floor(meta * (1 - (1 - p) ** 3) * escalon) / escalon;
     el.textContent = final.replace(m[0], String(v).replace('.', m[1] ? m[1][0] : ','));
     requestAnimationFrame(paso);
   };
@@ -770,7 +805,7 @@ function leerCarga() {
   const d = Object.fromEntries(new FormData($('#f-carga')));
   const r = { persona: yo.id, fecha: d.fecha, motivo: d.motivo.trim() };
   if (d.modo === 'licencia') return { ...r, tipo: 'licencia', hasta: d.hasta || d.fecha };
-  if (d.modo === 'retiro') return { ...r, tipo: 'retiro', horas: +d.horas };
+  if (d.modo === 'retiro') return { ...r, tipo: 'retiro', ...(d.uso === 'horas' ? { horas: +d.horas, francos: 0 } : { horas: 0, francos: 1 }) };
   Object.assign(r, { turno: +d.turno, entrada: `${d.enH}:${d.enM}`, salida: `${d.saH}:${d.saM}` });
   if (turno(yo, d.fecha) === r.turno) r.tipo = 'turno'; else Object.assign(r, { tipo: 'cobertura', cubre: d.cubre });
   return r;
@@ -781,12 +816,13 @@ function actualizarCarga() {
   document.querySelectorAll('[data-solo]').forEach(e => e.hidden = e.dataset.solo !== campo('modo').value);
   $('[data-cubre]').hidden = r.tipo !== 'cobertura';
   $('[data-propio]').hidden = r.tipo !== 'turno';
+  $('[data-uso-horas]').hidden = campo('uso').value !== 'horas';
   let txt = `Tu turno ese día: <strong>${textoTurno(t)}</strong>.`;
-  if (r.tipo === 'retiro') { const s = totales(yo.id); txt += `<br>Saldo disponible: <strong>${fmt(s.saldo - s.usado)}</strong>.`; }
+  if (r.tipo === 'retiro') { const s = totales(yo.id); txt += `<br>Tenés <strong>${nFrancos(s.francos - s.francosUsados)}</strong> y <strong>${fmt(s.saldo - s.usado)}</strong> de horas franco.`; }
   else if (r.tipo === 'licencia') txt = `Licencia médica del <strong>${fechaCorta(r.fecha)}</strong> al <strong>${fechaCorta(r.hasta)}</strong>.`;
   else {
     const c = calcular(r);
-    txt += c.h50 || c.h100 ? `<br>Se cargan <strong>${[c.h50 && fmt(c.h50) + ' al 50%', c.h100 && fmt(c.h100) + ' al 100%'].filter(Boolean).join(' y ')}</strong>${c.saldo ? `, y sumás ${fmt(c.saldo)} de franco` : ''}.` : '<br>Cambiá la salida para cargar lo que te pasaste.';
+    txt += c.h50 || c.h100 ? `<br>Se cargan <strong>${[c.h50 && fmt(c.h50) + ' al 50%', c.h100 && fmt(c.h100) + ' al 100%'].filter(Boolean).join(' y ')}</strong>${c.francos ? `, y sumás ${nFrancos(c.francos)}` : ''}${c.saldo ? `, y sumás ${fmt(c.saldo)} de horas franco` : ''}.` : '<br>Cambiá la salida para cargar lo que te pasaste.';
   }
   $('#previo').innerHTML = txt;
 }
@@ -848,9 +884,9 @@ function whatsapp() {
     const c = calcular(r);
     const motivo = r.motivo ? `\nMotivo: ${r.motivo}` : '';
     const dia = x => `${x.slice(8)}/${x.slice(5, 7)}`;
-    return dia(r.fecha) + (r.tipo === 'licencia' && r.hasta !== r.fecha ? ' al ' + dia(r.hasta) : '') + ': ' + (r.tipo === 'licencia' ? 'licencia médica' : r.tipo === 'retiro' ? `franco compensatorio, ${fmt(c.usado)}` : [c.h50 && fmt(c.h50) + ' al 50%', c.h100 && fmt(c.h100) + ' al 100%'].filter(Boolean).join(' y ')) + motivo;
+    return dia(r.fecha) + (r.tipo === 'licencia' && r.hasta !== r.fecha ? ' al ' + dia(r.hasta) : '') + ': ' + (r.tipo === 'licencia' ? 'licencia médica' : r.tipo === 'retiro' ? (c.francosUsados ? `usé ${nFrancos(c.francosUsados)}` : `usé ${fmt(c.usado)} de horas franco`) : [c.h50 && fmt(c.h50) + ' al 50%', c.h100 && fmt(c.h100) + ' al 100%', c.francos && '+ ' + nFrancos(c.francos), c.saldo && '+ ' + fmt(c.saldo) + ' de horas franco'].filter(Boolean).join(' y ').replace(/ y \+/g, ' +')) + motivo;
   });
-  const texto = [`Horas extras de ${yo.nombre}, ${nombreMes(mesVisto)}`, ...lineas, `Total: ${fmt(t.h50)} al 50% y ${fmt(t.h100)} al 100%`, `Saldo franco: ${fmt(s.saldo - s.usado)}`].join('\n');
+  const texto = [`Horas extras de ${yo.nombre}, ${nombreMes(mesVisto)}`, ...lineas, `Total: ${fmt(t.h50)} al 50% y ${fmt(t.h100)} al 100%`, `Saldo: ${nFrancos(s.francos - s.francosUsados)} y ${fmt(s.saldo - s.usado)} de horas franco`].join('\n');
   window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
 }
 function pdfMes(mes) {
@@ -864,7 +900,7 @@ function pdfMes(mes) {
       const detalle = r.tipo === 'licencia'
         ? 'Licencia médica hasta ' + dia(r.hasta || r.fecha)
         : r.tipo === 'retiro'
-          ? 'Franco compensatorio (' + fmt(c.usado) + ')'
+          ? 'Usó ' + (c.francosUsados ? nFrancos(c.francosUsados) : fmt(c.usado) + ' de horas franco')
           : `${r.entrada || ''} a ${r.salida || ''}${r.cubre ? ', cubrió a ' + persona(r.cubre).nombre : ''}`;
       return { fecha: dia(r.fecha), detalle: detalle + (r.motivo ? ' · Motivo: ' + r.motivo : ''), h50: fmt(c.h50), h100: fmt(c.h100) };
     });
@@ -875,8 +911,8 @@ function pdfMes(mes) {
     filas,
     total50: fmt(t.h50),
     total100: fmt(t.h100),
-    francoGanado: fmt(t.saldo),
-    francoUsado: fmt(t.usado)
+    francoGanado: String(t.francos),
+    francoUsado: `${nFrancos(t.francosUsados)}. Horas franco: ganadas ${fmt(t.saldo)}, usadas ${fmt(t.usado)}`
   };
   descargarPDF(crearPDF(informe), `horas-${mes}.pdf`);
 }
@@ -910,14 +946,14 @@ function crearPDF(informe) {
     const cards = [
       { x: 42, label: 'HORAS AL 50%', value: informe.total50, color: '0.90 0.95 0.98' },
       { x: 217, label: 'HORAS AL 100%', value: informe.total100, color: '0.88 0.95 0.93' },
-      { x: 392, label: 'FRANCO NETO', value: informe.francoGanado, color: '0.96 0.94 0.88' }
+      { x: 392, label: 'FRANCOS GANADOS', value: informe.francoGanado, color: '0.96 0.94 0.88' }
     ];
     cards.forEach(c => {
       pagina.push(`${c.color} rg ${c.x} 574 161 48 re f`);
       pagina.push(textoPDF(c.label, c.x + 10, 605, 7, '0.31 0.39 0.46', true));
       pagina.push(textoPDF(c.value, c.x + 10, 585, 14, '0.08 0.17 0.25', true));
     });
-    pagina.push(textoPDF('Franco utilizado: ' + informe.francoUsado, 42, 558, 8, '0.35 0.42 0.49'));
+    pagina.push(textoPDF('Usado: ' + informe.francoUsado, 42, 558, 8, '0.35 0.42 0.49'));
     // Cabecera de tabla.
     pagina.push('0.08 0.23 0.34 rg 42 523 511 25 re f');
     pagina.push(textoPDF('FECHA', 52, 532, 8, '1 1 1', true));
@@ -989,14 +1025,14 @@ function excel(tipo) {
     const [aa, mm] = mesVisto.split('-').map(Number), cantidad = new Date(aa, mm, 0).getDate();
     for (let dia = 1; dia <= cantidad; dia++) { const fecha = `${mesVisto}-${String(dia).padStart(2, '0')}`; todas().forEach(u => { const e = est(u, fecha); if (!e) return; const t = turno(u, fecha); const vac = datos.vacaciones.find(v => (v.titular === u.id || v.cubre === u.id) && fecha >= v.desde && fecha <= v.hasta); const lic = datos.registros.find(r => r.persona === u.id && r.tipo === 'licencia' && fecha >= r.fecha && fecha <= r.hasta); filas.push([fecha.split('-').reverse().join('/'), u.nombre, nombreGuardia(e.g) || '', e.rol, typeof t === 'number' ? rango(t) : textoTurno(t), t === 'F' ? 'Franco' : t === 'V' ? 'Vacaciones' : t === 'L' ? 'Licencia' : 'Guardia', vac ? `${persona(vac.titular).nombre} / cubre ${persona(vac.cubre).nombre}` : lic ? 'Licencia médica' : '']); }); }
   } else if (tipo === 'resumen') {
-    filas = [['Empleado', 'Puesto', 'Horas 50%', 'Horas 100%', 'Franco ganado', 'Franco usado']];
-    const t = totales(yo.id, mesVisto); filas.push([yo.nombre, (est(yo, mesVisto + '-01') || est(yo, mesVisto + '-28') || {}).rol || '', dec(t.h50), dec(t.h100), dec(t.saldo), dec(t.usado)]);
+    filas = [['Empleado', 'Puesto', 'Horas 50%', 'Horas 100%', 'Francos ganados', 'Francos usados', 'Horas franco ganadas', 'Horas franco usadas']];
+    const t = totales(yo.id, mesVisto); filas.push([yo.nombre, (est(yo, mesVisto + '-01') || est(yo, mesVisto + '-28') || {}).rol || '', dec(t.h50), dec(t.h100), t.francos, t.francosUsados, dec(t.saldo), dec(t.usado)]);
   } else {
-    filas = [['Fecha', 'Empleado', 'Tipo', 'Cubrió a', 'Entrada', 'Salida', 'Horas 50%', 'Horas 100%', 'Franco ganado', 'Franco usado', 'Motivo']];
+    filas = [['Fecha', 'Empleado', 'Tipo', 'Cubrió a', 'Entrada', 'Salida', 'Horas 50%', 'Horas 100%', 'Francos ganados', 'Francos usados', 'Horas franco ganadas', 'Horas franco usadas', 'Motivo']];
     datos.registros.filter(r => r.persona === yo.id && (tipo === 'completo' ? true : enPer(r.fecha, mesVisto))).sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach(r => {
       const c = calcular(r);
       const tipos = { turno: 'Turno propio', cobertura: 'Cobertura', retiro: 'Franco compensatorio', licencia: 'Licencia médica' + (r.hasta ? ' hasta ' + r.hasta.split('-').reverse().join('/') : '') };
-      filas.push([r.fecha.split('-').reverse().join('/'), persona(r.persona).nombre, tipos[r.tipo], r.cubre ? persona(r.cubre).nombre : '', r.entrada || '', r.salida || '', dec(c.h50), dec(c.h100), dec(c.saldo), dec(c.usado), r.motivo || '']);
+      filas.push([r.fecha.split('-').reverse().join('/'), persona(r.persona).nombre, tipos[r.tipo], r.cubre ? persona(r.cubre).nombre : '', r.entrada || '', r.salida || '', dec(c.h50), dec(c.h100), c.francos, c.francosUsados, dec(c.saldo), dec(c.usado), r.motivo || '']);
     });
   }
   const csv = '\ufeff' + filas.map(f => f.map(x => `"${String(x).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`).join(';')).join('\r\n');
@@ -1064,8 +1100,11 @@ document.addEventListener('submit', e => {
       if (mios.some(x => (x.tipo === 'turno' || x.tipo === 'cobertura') && x.fecha >= r.fecha && x.fecha <= r.hasta)) return aviso('Tenés horas extras cargadas en esos días');
     } else if (r.tipo === 'retiro') {
       const s = totales(yo.id);
-      if (!r.horas) return aviso('Indicá cuántas horas usaste');
-      if (r.horas > s.saldo - s.usado) return aviso('No te alcanza el saldo franco');
+      if (r.francos) { if (s.francos - s.francosUsados < 1) return aviso('No tenés francos compensatorios disponibles'); }
+      else {
+        if (!r.horas) return aviso('Indicá cuántas horas usaste');
+        if (r.horas > s.saldo - s.usado) return aviso('No te alcanzan las horas franco');
+      }
     } else {
       if (enLicencia(yo, r.fecha)) return aviso('Ese día estás con licencia médica');
       const c = calcular(r);
