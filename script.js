@@ -139,7 +139,7 @@ function escuchar() {
     if (yo && vista !== 'cargar' && !(vista === 'guardias' && formTocado)) render();
     else if (yo && vista === 'cargar') actualizarCarga();
     estadoSync();
-  }, () => aviso('Sin permiso para leer los datos'));
+  }, e => console.warn('Sin permiso para leer ' + col, e.code)); // sin cartel; revisar las reglas de Firestore
   const email = auth.currentUser && auth.currentUser.email;
   const reg = db.collection('registros').where('autor', '==', email);
   escuchas = [oir('registros-propios', 'registros', reg),
@@ -517,7 +517,7 @@ const vistas = {
       }).join('')}<td class="falta">${sinCubrir(f, tel).join(', ') || '—'}</td></tr>`).join('');
       return `<div class="tabla"><table><thead><tr><th>Día</th>${cabeza}<th>Sin cubrir</th></tr></thead><tbody>${filas}</tbody></table></div>`;
     };
-    const columnasPantalla = soloMio && !verOtra ? grupo.filter(c => c.id === mia) : [...grupo].sort((a, b) => (b.id === mia) - (a.id === mia));
+    const columnasPantalla = soloMio && !verOtra ? grupo.filter(c => c.id === mia) : grupo;
     return `<h2 class="no-print">Planilla${tel ? ' de telefonistas' : ' de oficiales y ayudantes'}</h2>${selectorMes()}<p class="no-print"><button class="btn ancho" data-otra>${verOtra ? '← Volver a mi planilla' : miTel ? 'Ver planilla de oficiales y ayudantes' : 'Ver planilla de telefonistas'}</button></p>${verOtra ? '' : `<p class="no-print"><button class="btn linea chico" data-mio>${soloMio ? 'Ver todos los equipos' : 'Ver solo mi equipo'}</button></p>`}${leyenda()}<div class="solo-pantalla">${armarTabla(columnasPantalla)}</div>
     ${hojaImpresa(grupo, fechas, mostrados, tramos, tel)}
     <div class="acciones-planilla no-print"><button class="btn btn-descargar-planilla" data-descargar-planilla>Descargar planilla completa (PDF)</button><button class="btn linea" data-imprimir>Imprimir planilla</button></div>`;
