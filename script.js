@@ -519,7 +519,7 @@ const vistas = {
     };
     const columnasPantalla = soloMio && !verOtra ? grupo.filter(c => c.id === mia) : [...grupo].sort((a, b) => (b.id === mia) - (a.id === mia));
     return `<h2 class="no-print">Planilla${tel ? ' de telefonistas' : ' de oficiales y ayudantes'}</h2>${selectorMes()}<p class="no-print"><button class="btn ancho" data-otra>${verOtra ? '← Volver a mi planilla' : miTel ? 'Ver planilla de oficiales y ayudantes' : 'Ver planilla de telefonistas'}</button></p>${verOtra ? '' : `<p class="no-print"><button class="btn linea chico" data-mio>${soloMio ? 'Ver todos los equipos' : 'Ver solo mi equipo'}</button></p>`}${leyenda()}<div class="solo-pantalla">${armarTabla(columnasPantalla)}</div>
-    <section class="solo-impresion"><h1>Planilla mensual${tel ? ' de telefonistas' : ' de oficiales y ayudantes'}</h1><h2>${esc(nombreMes(mesVisto))}</h2>${armarTabla(grupo)}</section>
+    ${hojaImpresa(grupo, fechas, mostrados, tramos, tel)}
     <div class="acciones-planilla no-print"><button class="btn btn-descargar-planilla" data-descargar-planilla>Descargar planilla completa (PDF)</button><button class="btn linea" data-imprimir>Imprimir planilla</button></div>`;
   },
   guardias() {
@@ -1081,6 +1081,44 @@ function descargarPDF(bytes, nombre, tipo = 'application/pdf') {
     navigator.share({ files: [archivo] }).catch(e => { if (e.name !== 'AbortError') bajar(); });
   else bajar();
 }
+// Hoja que se imprime o se guarda en PDF (la planilla en pantalla no usa esto)
+function hojaImpresa(grupo, fechas, mostrados, tramos, tel) {
+  const dias = fechas.length, finde = f => [0, 6].includes(new Date(f + 'T12:00').getDay());
+  const columnas = grupo.map(c => {
+    const porDia = fechas.map(f => mostrados(c.id, f));
+    const puesto = u => Math.min(...porDia.map(l => l.findIndex(x => x.id === u.id)).filter(i => i >= 0));
+    const gente = [...new Map(porDia.flat().map(u => [u.id, u])).values()].sort((a, b) => puesto(a) - puesto(b));
+    const nombres = gente.map(u => {
+      const d = porDia.flatMap((l, i) => l.some(x => x.id === u.id) ? [i + 1] : []);
+      const rol = (est(u, fechas[d[0] - 1]) || {}).rol || '';
+      const cubre = c.id !== 'v' ? [] : [...new Set(datos.vacaciones.filter(v => v.cubre === u.id && v.desde <= fechas[dias - 1] && v.hasta >= fechas[0]).map(v => persona(v.titular).nombre))];
+      const detalle = [rol === 'telefonista' ? '' : rol, d.length < dias ? 'días ' + tramos(d) : '', cubre.length ? 'cubre a ' + cubre.join(', ') : ''].filter(Boolean).join(', ');
+      return `<span class="persona"><b>${esc(u.nombre)}</b>${detalle ? `<small>${esc(detalle)}</small>` : ''}</span>`;
+    }).join('') || '<span class="persona"><small>Sin personal</small></span>';
+    return `<th>${c.zona === 'tel' ? '' : `<span class="equipo">${esc(c.zona)}</span>`}${nombres}</th>`;
+  }).join('');
+  const filas = fechas.map((f, i) => {
+    const dia = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][new Date(f + 'T12:00').getDay()];
+    return `<tr class="${finde(f) ? 'finde' : ''}"><th class="${esFeriado(f) ? 'feriado' : ''}"><b>${i + 1}</b> ${dia}</th>${grupo.map(c => {
+      const unicos = [...new Set(mostrados(c.id, f).map(u => turno(u, f)))];
+      return `<td class="k-${unicos.length ? clase(unicos[0]) : 'nada'}">${unicos.length ? unicos.map(t => t === 'F' ? 'Franco' : t === 'SG' ? 'Sin guardia' : corto(t)).join(' / ') : '—'}</td>`;
+    }).join('')}<td class="falta">${esc(sinCubrir(f, tel).join(', '))}</td></tr>`;
+  }).join('');
+  const claves = (tel ? [...new Set(grupo.flatMap(c => fechas.flatMap(f => mostrados(c.id, f).map(u => turno(u, f)))))].filter(t => typeof t === 'number').sort((a, b) => a - b) : [0, 6, 8, 12, 16, 18]).concat('F', 'V');
+  return `<section class="solo-impresion hoja">
+    <div class="membrete"><h1>Planilla mensual${tel ? ' de telefonistas' : ' de oficiales y ayudantes'}</h1><h2>${esc(nombreMes(mesVisto))}</h2></div>
+    <table><thead><tr><th class="col-dia">Día</th>${columnas}<th class="col-falta">Sin cubrir</th></tr></thead><tbody>${filas}</tbody></table>
+    <footer><div>${claves.map(t => `<span><i class="k-${clase(t)}"></i>${t === 'F' ? 'Franco' : t === 'V' ? 'Vacaciones' : corto(t) + ' h'}</span>`).join('')}<span><em>00</em> Feriado</span></div><span>Emitida el ${new Date().toLocaleDateString('es-AR')}</span></footer>
+  </section>`;
+}
+// El nombre sugerido para el PDF sale del título de la página
+function imprimirPlanilla() {
+  const titulo = document.title, h1 = $('.solo-impresion h1');
+  document.title = h1 && h1.textContent.includes('telefonistas') ? 'planilla mensual de telefonistas' : 'planilla mensual guardias urbanas y rural';
+  window.print();
+  // Se restaura en el próximo toque, para que el celular alcance a tomar el nombre
+  setTimeout(() => document.addEventListener('pointerdown', () => { document.title = titulo; }, { once: true }), 0);
+}
 function excel(tipo) {
   const dec = v => String(v).replace('.', ',');
   let filas;
@@ -1255,7 +1293,7 @@ document.addEventListener('click', async e => {
   else if ('mio' in d) soloMio = !soloMio;
   else if ('historial' in d) return historial();
   else if ('pdf' in d) return pdfMes(mesVisto);
-  else if ('imprimir' in d || 'descargarPlanilla' in d) { window.print(); return; }
+  else if ('imprimir' in d || 'descargarPlanilla' in d) { imprimirPlanilla(); return; }
   else if (d.excel) return excel(d.excel);
   else return;
   render();
