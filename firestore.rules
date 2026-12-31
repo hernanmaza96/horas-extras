@@ -32,32 +32,29 @@ service cloud.firestore {
       allow create: if nuevoPropio();
     }
 
-    // Información operativa compartida: guardias, horarios y coberturas.
+    // Cambios individuales: cada usuario ve y modifica solo lo que cargó.
     match /horarios/{id} {
-      allow read: if equipo();
-      allow create, update: if nuevoPropio();
-      allow delete: if equipo();
+      allow read, update, delete: if propio();
+      allow create: if nuevoPropio();
     }
     match /cambios/{id} {
-      allow read: if equipo();
-      allow create, update: if nuevoPropio();
-      allow delete: if equipo();
+      allow read, update, delete: if propio();
+      allow create: if nuevoPropio();
     }
     match /movimientos/{id} {
-      allow read: if equipo();
-      allow create, update: if nuevoPropio();
-      allow delete: if equipo();
+      allow read, update, delete: if propio();
+      allow create: if nuevoPropio();
     }
     match /vacaciones/{id} {
-      allow read: if equipo();
+      allow read, update, delete: if propio();
       allow create: if nuevoPropio();
-      allow delete: if equipo();
     }
     match /miembros/{id} {
       allow read, create, update: if equipo();
     }
     match /auditoria/{id} {
-      allow read, create: if equipo();
+      allow read: if propio();
+      allow create: if nuevoPropio();
       allow update, delete: if false;
     }
   }

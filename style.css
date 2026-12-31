@@ -510,3 +510,50 @@ nav button{flex:1;min-width:0}
 nav button{font-size:.95rem;font-weight:600;padding:10px 0 12px;white-space:nowrap}
 nav svg{width:30px;height:30px}
 main{padding-bottom:110px}
+
+/* ---------- tema automático (sigue al celular) ---------- */
+:root[data-tema=claro]{color-scheme:light;--suave:#4d5d6c}
+.login{background:linear-gradient(160deg,#0f2338,#19364f)}
+.login input,.login select{background:#0f2338;color:#fff;border-color:#34536d}
+:root[data-tema=claro] .hoy{background:#fff;color:var(--tinta);border-color:var(--linea);border-left-color:var(--volt)}
+:root[data-tema=claro] .hoy .muted,:root[data-tema=claro] .escala{color:var(--suave)}
+:root[data-tema=claro] .reloj{background:#d5dde4}
+:root[data-tema=claro] .btn.linea{border-color:#8fa3b5}
+:root[data-tema=claro] nav button.on{color:#132433}
+/* leyenda entera en dos filas */
+.ley table,.ley tbody{display:block;width:100%;min-width:0}
+.ley tr{display:grid;grid-template-columns:repeat(3,1fr)}
+.ley td{min-width:0;text-align:center}
+/* menú Más en tarjetas */
+.mas-grilla{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.mas-grilla button{min-height:92px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:var(--papel);color:var(--tinta);border:1px solid var(--linea);border-radius:18px;font:600 1rem var(--texto);box-shadow:var(--sombra)}
+.mas-grilla i{font-size:1.8rem;font-style:normal}
+
+/* menú inferior compacto */
+nav{padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:4px}
+nav button{font-size:.72rem;font-weight:600;letter-spacing:.01em;padding:6px 0;gap:3px;border-radius:14px;border:0;transition:background .2s,color .2s}
+nav svg,nav button svg{width:22px;height:22px;stroke-width:1.7}
+nav button.on{background:rgba(255,180,0,.14)}
+nav button.on::before,nav button.on::after{display:none}
+:root[data-tema=claro] nav button.on{color:#132433}
+main{padding-bottom:92px}
+.btn{border-radius:12px;font-weight:600}
+
+/* menú inferior en tarjetas, igual que "Más" */
+nav{gap:6px}
+nav button{background:var(--papel);border:1px solid var(--linea);box-shadow:var(--sombra);border-radius:14px;padding:7px 0;gap:2px}
+nav button.on{background:rgba(255,180,0,.16);border-color:var(--volt)}
+nav i{display:block;font-style:normal;font-size:1.35rem;line-height:1.3}
+/* telefonistas: el nombre es el título */
+.nombres-equipo.solo{font-size:1.05rem;font-weight:700}
+
+/* sección Guardias en bloques */
+.solapa-guardia{margin:10px 0}
+.solapa-guardia summary{display:flex;align-items:center;gap:12px;padding:14px}
+.solapa-guardia summary::before{display:none}
+.solapa-guardia summary>b{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:rgba(255,180,0,.14);font-size:1.35rem}
+.solapa-guardia summary>span{flex:1;font-weight:700}
+.solapa-guardia summary small{display:block;font-weight:400;font-size:.8rem;opacity:.7}
+.guardia-cuerpo{padding:4px 14px 14px;border-top:1px solid var(--linea)}
+.guardia-cuerpo .btn:not(.chico){width:100%;margin-top:6px}
+.solapa-guardia summary>span::before{display:none}
