@@ -592,3 +592,18 @@ nav i{display:block;font-style:normal;font-size:1.35rem;line-height:1.3}
   .hoja footer i{display:inline-block;width:9px;height:9px;border-radius:2px;border:1px solid #c5d0da;margin-right:3px;vertical-align:-1px}
   .hoja footer em{font-style:normal;font-weight:700;color:#b83a32}
 }
+
+/* ---------- cambio de franco y semana corta ---------- */
+td.corta{box-shadow:inset 4px 0 #e8710a}
+.tabla td.cambio{background:#e8710a;color:#fff;font-weight:700}
+td.cambio small{display:block;font-size:.66rem;font-weight:700}
+tr.hoy-fila td.corta{box-shadow:inset 4px 0 #e8710a,inset 0 -3px var(--volt)}
+.aviso-corta{background:var(--papel);border:2px solid #e8710a;border-radius:16px;padding:14px 16px;margin-bottom:14px}
+.aviso-corta strong{display:block;color:#e8710a;font:700 1.2rem var(--titulo)}
+.aviso-corta .btn{margin-top:10px}
+@media print{
+  .hoja table td.corta{border-left:4px solid #e8710a!important}
+  .hoja table td.cambio{background:#e8710a;color:#fff!important}
+  .hoja footer i.k-cambio{background:#e8710a;border-color:#e8710a}
+  .hoja footer i.k-corta{border:0;border-left:4px solid #e8710a;border-radius:0}
+}

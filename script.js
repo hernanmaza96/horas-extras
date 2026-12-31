@@ -513,14 +513,14 @@ const vistas = {
       }).join('');
       const filas = fechas.map((f, i) => `<tr class="${f === hoyISO() ? 'hoy-fila' : ''}"><th class="${esFeriado(f) ? 'feriado' : ''}">${'DLMMJVS'[new Date(f + 'T12:00').getDay()]} ${i + 1}</th>${columnas.map(c => {
         const turnos = mostrados(c.id, f).map(u => turno(u, f)), unicos = [...new Set(turnos)];
-        return `<td class="${clase(unicos.length ? unicos[0] : null)}${c.id === mia ? ' mia' : ''}">${unicos.length ? unicos.map(corto).join(' / ') : '—'}</td>`;
+        return `<td class="${clase(unicos.length ? unicos[0] : null)}${c.id === mia ? ' mia' : ''}${marcaFranco(c, f)}">${unicos.length ? unicos.map(corto).join(' / ') : '—'}${esCambioFranco(c, num(f)) ? '<small>Cambio</small>' : ''}</td>`;
       }).join('')}<td class="falta">${sinCubrir(f, tel).join(', ') || '—'}</td></tr>`).join('');
       return `<div class="tabla"><table><thead><tr><th>Día</th>${cabeza}<th>Sin cubrir</th></tr></thead><tbody>${filas}</tbody></table></div>`;
     };
     const columnasPantalla = soloMio && !verOtra ? grupo.filter(c => c.id === mia) : grupo;
     return `<h2 class="no-print">Planilla${tel ? ' de telefonistas' : ' de oficiales y ayudantes'}</h2>${selectorMes()}<p class="no-print"><button class="btn ancho" data-otra>${verOtra ? '← Volver a mi planilla' : miTel ? 'Ver planilla de oficiales y ayudantes' : 'Ver planilla de telefonistas'}</button></p>${verOtra ? '' : `<p class="no-print"><button class="btn linea chico" data-mio>${soloMio ? 'Ver todos los equipos' : 'Ver solo mi equipo'}</button></p>`}${leyenda()}<div class="solo-pantalla">${armarTabla(columnasPantalla)}</div>
     ${hojaImpresa(grupo, fechas, mostrados, tramos, tel)}
-    <div class="acciones-planilla no-print"><button class="btn btn-descargar-planilla" data-descargar-planilla>Descargar planilla completa (PDF)</button><button class="btn linea" data-imprimir>Imprimir planilla</button></div>`;
+    <div class="acciones-planilla no-print"><button class="btn btn-descargar-planilla" data-descargar-planilla>Descargar planilla completa (PDF)</button><button class="btn linea" data-calendario>Agregar avisos al calendario</button><button class="btn linea" data-imprimir>Imprimir planilla</button></div>`;
   },
   guardias() {
     const gente = activos(), f = hoyISO(), personasHoy = activos(f), faltantes = [...sinCubrir(f, false), ...sinCubrir(f, true)];
@@ -566,7 +566,7 @@ const vistas = {
 };
 
 let soloMio = false, verOtra = false;
-const leyenda = () => `<div class="tabla ley" style="margin-bottom:8px"><table><tbody><tr>${[0, 6, 12, 18, 'F', 'V'].map(x => `<td class="${clase(x)}">${corto(x)}</td>`).join('')}</tr></tbody></table></div>`;
+const leyenda = () => `<div class="tabla ley" style="margin-bottom:8px"><table><tbody><tr>${[0, 6, 12, 18, 'F', 'V'].map(x => `<td class="${clase(x)}">${corto(x)}</td>`).join('')}<td class="cambio">Cambio de franco</td><td class="corta">Semana corta</td></tr></tbody></table></div>`;
 function editar(id) {
   const x = datos.registros.find(y => y.id === id);
   if (!x) return;
@@ -839,6 +839,7 @@ function render() {
   estadoSync();
   mostrarClima();
   document.querySelectorAll('.solapa-anual').forEach(d => d.open = solapasAbiertas.has(claveSolapa(d)));
+  mostrarSemanaCorta();
   animarPantalla();
   
   if (!saludado) { saludado = true; setTimeout(bienvenida, 300); }
@@ -1081,6 +1082,65 @@ function descargarPDF(bytes, nombre, tipo = 'application/pdf') {
     navigator.share({ files: [archivo] }).catch(e => { if (e.name !== 'AbortError') bajar(); });
   else bajar();
 }
+// Semana corta: el franco se adelanta un día y llega después de 5 días de trabajo
+const columnaFranco = c => c.id === 'v' ? cuadrilla('t6') : c;
+function esCambioFranco(c, n) {
+  const g = columnaFranco(c);
+  return n - 6 >= INICIO && esFranco(g, n) && esFranco(g, n - 6);
+}
+const esSemanaCorta = (c, n) => [0, 1, 2, 3, 4, 5].some(d => esCambioFranco(c, n + d));
+const marcaFranco = (c, f) => (esCambioFranco(c, num(f)) ? ' cambio' : '') + (esSemanaCorta(c, num(f)) ? ' corta' : '');
+// Guardia que sigue una persona ese día (si cubre vacaciones, la del titular)
+function guardiaDe(u, f) {
+  const e = est(u, f);
+  if (!e) return null;
+  const v = datos.vacaciones.find(x => x.cubre === u.id && f >= x.desde && f <= x.hasta);
+  return cuadrilla(v ? (est(persona(v.titular), f) || e).g : e.g);
+}
+const cambiaFranco = (u, n) => { const c = guardiaDe(u, iso(n)); return !!c && esCambioFranco(c, n); };
+const diaLargo = n => new Date(iso(n) + 'T12:00').toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+// Aviso del día: la víspera y el primer día de la semana corta
+function avisoSemanaCorta() {
+  const hoy = num(hoyISO());
+  for (const [faltan, cuando] of [[6, 'Mañana empieza'], [5, 'Hoy empieza']]) {
+    if (cambiaFranco(yo, hoy + faltan)) return `${cuando} tu semana corta. Cambia tu día de franco: pasa al ${diaLargo(hoy + faltan)}.`;
+  }
+  return '';
+}
+function mostrarSemanaCorta() {
+  const texto = avisoSemanaCorta(), main = $('#app main');
+  if (!texto || !main) return;
+  if (vista === 'inicio') {
+    const pedir = 'Notification' in window && Notification.permission === 'default';
+    main.insertAdjacentHTML('afterbegin', `<div class="aviso-corta" role="status"><strong>Cambio de franco</strong><p>${texto}</p>${pedir ? '<button class="btn chico" data-permiso-notif>Activar notificaciones</button>' : ''}</div>`);
+  }
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const clave = 'guardia-corta-' + yo.id;
+  try { if (localStorage.getItem(clave) === hoyISO()) return; localStorage.setItem(clave, hoyISO()); } catch (e) { return; }
+  const opciones = { body: texto, icon: 'icon-192.png', tag: 'semana-corta' };
+  (navigator.serviceWorker ? navigator.serviceWorker.getRegistration() : Promise.resolve())
+    .then(r => r ? r.showNotification('Semana corta', opciones) : new Notification('Semana corta', opciones))
+    .catch(() => {});
+}
+// Recordatorios para el calendario del celular (avisan con la app cerrada)
+function calendarioFrancos() {
+  const hoy = num(hoyISO()), sello = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const eventos = [];
+  for (let n = hoy; n <= hoy + 372; n++) {
+    if (!cambiaFranco(yo, n)) continue;
+    [[6, '200000', 'Mañana empieza tu semana corta'], [5, '070000', 'Hoy empieza tu semana corta']].forEach(([antes, hora, titulo]) => {
+      const dia = n - antes;
+      if (dia < hoy) return;
+      const fecha = iso(dia).replace(/-/g, '');
+      eventos.push('BEGIN:VEVENT', `UID:${yo.id}-${fecha}@guardia`, `DTSTAMP:${sello}`, `DTSTART:${fecha}T${hora}`, 'DURATION:PT30M',
+        `SUMMARY:${titulo} (cambio de franco)`, `DESCRIPTION:El franco pasa al ${diaLargo(n).replace(/,/g, '\\,')}.`,
+        'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${titulo}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
+    });
+  }
+  if (!eventos.length) return aviso('No hay cambios de franco en los próximos 12 meses');
+  descargarPDF(['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Guardia Reclamos//ES', ...eventos, 'END:VCALENDAR', ''].join('\r\n'), 'avisos semana corta.ics', 'text/calendar');
+  aviso('Abrí el archivo descargado y agregalo a tu calendario');
+}
 // Hoja que se imprime o se guarda en PDF (la planilla en pantalla no usa esto)
 function hojaImpresa(grupo, fechas, mostrados, tramos, tel) {
   const dias = fechas.length, finde = f => [0, 6].includes(new Date(f + 'T12:00').getDay());
@@ -1101,14 +1161,14 @@ function hojaImpresa(grupo, fechas, mostrados, tramos, tel) {
     const dia = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][new Date(f + 'T12:00').getDay()];
     return `<tr class="${finde(f) ? 'finde' : ''}"><th class="${esFeriado(f) ? 'feriado' : ''}"><b>${i + 1}</b> ${dia}</th>${grupo.map(c => {
       const unicos = [...new Set(mostrados(c.id, f).map(u => turno(u, f)))];
-      return `<td class="k-${unicos.length ? clase(unicos[0]) : 'nada'}">${unicos.length ? unicos.map(t => t === 'F' ? 'Franco' : t === 'SG' ? 'Sin guardia' : corto(t)).join(' / ') : '—'}</td>`;
+      return `<td class="k-${unicos.length ? clase(unicos[0]) : 'nada'}${marcaFranco(c, f)}">${unicos.length ? unicos.map(t => t === 'F' ? (esCambioFranco(c, num(f)) ? 'Cambio franco' : 'Franco') : t === 'SG' ? 'Sin guardia' : corto(t)).join(' / ') : '—'}</td>`;
     }).join('')}<td class="falta">${esc(sinCubrir(f, tel).join(', '))}</td></tr>`;
   }).join('');
   const claves = (tel ? [...new Set(grupo.flatMap(c => fechas.flatMap(f => mostrados(c.id, f).map(u => turno(u, f)))))].filter(t => typeof t === 'number').sort((a, b) => a - b) : [0, 6, 8, 12, 16, 18]).concat('F', 'V');
   return `<section class="solo-impresion hoja">
     <div class="membrete"><h1>Planilla mensual${tel ? ' de telefonistas' : ' de oficiales y ayudantes'}</h1><h2>${esc(nombreMes(mesVisto))}</h2></div>
     <table><thead><tr><th class="col-dia">Día</th>${columnas}<th class="col-falta">Sin cubrir</th></tr></thead><tbody>${filas}</tbody></table>
-    <footer><div>${claves.map(t => `<span><i class="k-${clase(t)}"></i>${t === 'F' ? 'Franco' : t === 'V' ? 'Vacaciones' : corto(t) + ' h'}</span>`).join('')}<span><em>00</em> Feriado</span></div><span>Emitida el ${new Date().toLocaleDateString('es-AR')}</span></footer>
+    <footer><div>${claves.map(t => `<span><i class="k-${clase(t)}"></i>${t === 'F' ? 'Franco' : t === 'V' ? 'Vacaciones' : corto(t) + ' h'}</span>`).join('')}<span><i class="k-cambio"></i>Cambio de franco</span><span><i class="k-corta"></i>Semana corta</span><span><em>00</em> Feriado</span></div><span>Emitida el ${new Date().toLocaleDateString('es-AR')}</span></footer>
   </section>`;
 }
 // El nombre sugerido para el PDF sale del título de la página
@@ -1293,6 +1353,7 @@ document.addEventListener('click', async e => {
   else if ('mio' in d) soloMio = !soloMio;
   else if ('historial' in d) return historial();
   else if ('pdf' in d) return pdfMes(mesVisto);
+  else if ('calendario' in d) return calendarioFrancos();
   else if ('imprimir' in d || 'descargarPlanilla' in d) { imprimirPlanilla(); return; }
   else if (d.excel) return excel(d.excel);
   else return;
